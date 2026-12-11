@@ -486,6 +486,10 @@ Decided (2026-12-11):
 - Sensors: **SubLevel reads + optical + connector (+ gimbal)**. Altitude,
   velocity and nav table dropped (2.4).
 
+- **Prop layout B: two gyroscopic propeller bearings + two elevons.** Test 8 (computer 123, 4.8 RPM, 2026-12-11):
+  the tilt moves at a fixed **2.87°/tick (57°/s)**, reaches a full-cone step in **~250 ms** with no overshoot, and
+  follows a 6° 1 Hz sine fully. Largest tilt reached 10.8–11.8° (not quite 12). Re-check at flight RPM.
+  The manual target is saved with the block; the drone must set it at boot, because cleared it tilts toward world up.
+
 Open:
-- Prop layout A / B / C: decide after physics test 8 (section 9) (1.3).
 - Computer ids for the drone and the station (the next free after 122).
