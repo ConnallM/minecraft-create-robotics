@@ -80,16 +80,57 @@ over the first time it stopped. Options:
 | B | 2 props on **gyroscopic propeller bearings** (Avionics: `setManualTarget`, `getTiltAngle`) | all three, by thrust vectoring | closest to your symmetric 2-prop idea, but bearing props are big (sail blades) and the gyro's own stabiliser dynamics are unknown [test] |
 | A+ | A plus 2 small side-facing "heading" props at the wingtips | all three | add later only if hover heading drift is a real problem |
 
-The doc assumes **A**. Heading drift in a hover doesn't block docking, because
-the arm is 6-DOF and cdock already lines up with a connector at any
-orientation. It only changes which way the arm reaches. In cruise, yaw comes
-from differential left/right thrust plus the fins.
+**Why no thrust mix turns the drone about the vertical (hover heading):** every
+prop force is parallel to the nose axis, which is vertical in a hover. The torque
+of a force is r × F. With every F vertical, every r × F is horizontal, and so is
+their sum. Running a diagonal pair fast (top-left + bottom-right) gives a torque
+about the *diagonal horizontal* axis, so the drone tilts diagonally. It doesn't
+turn. Real quadcopters yaw only through the rotors' drag reaction torque, and
+this mod doesn't simulate that (each prop applies one point force) [mod].
+Heading needs thrust that isn't parallel to the nose: thrust vectoring.
+
+**Gyroscopic propeller bearing [mod]:**
+- By default it tilts its thrust toward world up (−gravity, turned into the
+  ship's frame).
+- Create Avionics' `setManualTarget({x,y,z})` **replaces that target**, so it
+  can be steered from CC. The target is in the **drone's own frame**.
+- The tilt is always **clamped to a 12° cone** around the bearing's facing.
+  Redstone power locks it straight.
+- It eases toward the target each tick, probably ~5 %/tick, which is a time
+  constant near 1 s [test: measure].
+- Each sail blade gives 0.2 thrust (vs 1.0 for an andesite prop).
+- Two of these (layout B) give all three hover axes: differential thrust = roll,
+  both tilted the same way = pitch, tilted opposite ways = heading. The
+  authority is only sin 12° ≈ 21 % of thrust × lever arm, so mount the bearings
+  ahead of the COM along the nose axis (2–3 blocks) to give pitch a lever.
+
+**Your own tilt pods** (prop on a swivel bearing, tilted by a torsion-spring
+servo) also work, with any tilt range, even a full tilt-rotor. The costs:
+- the pod is a separate sub-level, so its motor can't share the drone's wired
+  network. It needs its own computer, or rotation passed through the bearing
+  (the prismatic arm's directional-gearshift trick).
+- the swivel joint is springy (the arm rang at ~1.5 Hz).
+- you build the servo yourself.
+
+| | hover pitch/roll | hover heading | complexity |
+|---|---|---|---|
+| A: 4 fixed props | fast (prop lag 0.3 s) | none | low |
+| B: 2 gyro bearings | roll fast, pitch via 12° tilt (slow?) | yes (12°) | low: one block each + CC API |
+| C: 2 custom tilt pods | yes, any angle | yes | high |
+
+**Pick after physics test 8 (section 9)** (gyro tilt rate). If the gyro settles in about 0.5 s or
+less, **B** matches your symmetric 2-prop design and gives heading control for
+docking. If it's slow, use **A**. Heading drift in a hover doesn't block
+docking: the arm is 6-DOF and cdock lines up with a connector at any
+orientation, it just reaches from a different side. In cruise, yaw comes from
+differential left/right thrust plus the fins. Below, "props" means whichever
+layout is chosen.
 
 ### 1.4 Other limits that shape the design
 
 | limit | value | effect |
 |---|---|---|
-| optical sensor range | **15 blocks** (`optical_sensor_max_range`, simulated-server.toml) | under 2 s of warning at 8 b/s. Raising it to ~48–64 is a server-wide config change (needs your OK). |
+| optical sensor range | **64 blocks** (`optical_sensor_max_range`, raised from the default 15 on 2026-12-11) | each sensor must also be set with `setRange(64)` at boot. 64 blocks ≈ 8 s of warning at 8 b/s. |
 | optical sensor directions | block facings only (6 axis directions in the drone's frame) | no angled fan without bearings, see 4.4 |
 | `subLevel.*` pose / velocity calls | `mainThread` → 1 game tick each [mod] | read the pose once per tick. Several reads in parallel coroutines may share one tick [test]. |
 | gimbal / altitude / velocity / nav-table / optical reads | not mainThread [mod] | free to read every tick |
@@ -170,10 +211,10 @@ exactly once it's assembled [mod], so we measure them and don't guess.
 | **CC advanced computer** | spine | brain | one computer, everything on wired modems |
 | **cc_sable SubLevel API** (on that computer) | built in | pose (pos + quaternion), linear and angular velocity, mass, COM, inertia | **primary state estimate**: exact, no GPS noise |
 | **Ender modem** | spine | rednet + GPS | telemetry, commands, cl6_track to the arm; GPS as a sanity check / re-anchor |
-| **Gimbal sensor** (Avionics) | spine | angles, angular rates, gravity, linear acceleration | 20 Hz IMU at no tick cost; fills in between pose reads; feeds the thrust test |
-| **Altitude sensor** | spine | height, air pressure, vertical speed | pressure scales lift and thrust; vertical speed |
-| **Velocity sensors ×2–3** | facing nose / back / side | airspeed along each axis | body-frame airspeed for the controller (cheap, instant) |
-| **Navigation table + lodestone compass** | spine (on the computer's face, not flat: lesson from ship 91) | bearing, distance, vertical offset, closure rate to the **dock lodestone**; heading | independent homing if GPS / pose ever fails; heading cross-check |
+| **Gimbal sensor** (Avionics) | spine | angles, angular rates, gravity, linear acceleration | free 20 Hz IMU. Keep it if physics test 6 (section 9) shows the SubLevel reads can't share a tick (then ω comes from here). It also measures thrust on the arm. |
+| ~~Altitude sensor~~ | – | – | **dropped**: height = pose y; air pressure depends only on height, so read `aero.getAirPressure` once into a table at boot |
+| ~~Velocity sensors~~ | – | – | **dropped**: the mod has no wind (sails see body velocity only), so airspeed = the SubLevel velocity |
+| ~~Navigation table~~ | – | – | **dropped for v1**: only worth adding back as a GPS/pose-failure backup |
 | **Optical sensors ×6** | nose, tail, belly, back, both wingtips | range ≤ 15 + block name per axis | nose = obstacle ahead in cruise; belly = height above ground in cruise / **distance to the arm while docking**; tail = height above ground in hover; wingtips = side clearance |
 | **Docking connector** | belly, at COM chord | `getConnectedName()` | the latch; tells the drone it's caught |
 | *(ground)* **Plane radar** (Create Radar) | at the dock / station, not on the drone | `getTracks()` | other ships; reuse the air-defence radar tracks (72–74) too |
@@ -182,7 +223,7 @@ exactly once it's assembled [mod], so we measure them and don't guess.
 
 | actuator | drive | CC control |
 |---|---|---|
-| 4 props | **one creative motor each**: `setGeneratedSpeed(int)`, signed, includes 0 | direct, simplest. Alternative: one engine + 4 RSCs (but RSC can't do 0, so add clutches as on the arm). |
+| props | **test build:** one creative motor each (`setGeneratedSpeed(int)`, signed, includes 0). **Survival build:** portable engine(s) → one RSC per prop (+ a clutch each for a true 0, as on the arm). | `act.lua` hides which one is fitted (`drone.cfg: drive = "motor" \| "engine"`), so the controller doesn't change. The engine build also logs fuel (`getBurnTime`) and reports low fuel → RTH. |
 | 2 elevons | creative motor → **torsion spring** → swivel bearing | the torsion spring passes rotation until its limit angle and **springs back to neutral when the input stops** [mod], so `setLimit(|δ|)` plus motor sign = a servo that fails safe to neutral. Read back with the spring's `getAngle()` and the bearing [test: whether the limit is one-sided or ±]. Fallback: the arm's clutch-on-swivel closed loop. |
 
 Your idea of RSCs for the elevons is replaced by the torsion-spring servo. It
@@ -424,6 +465,8 @@ docking.
    5. torsion spring limit: one-sided or ±
    6. several `subLevel` calls in one tick
    7. motors keep spinning through a computer reboot
+   8. gyroscopic bearing with `setManualTarget`: how fast it swings across its
+      12° cone, and which frame the manual target is in
 2. **Build the airframe** (layout A). Export the schematic → `dronemodel.py` →
    compare mass/COM/inertia with the SubLevel API.
 3. **Sim + controller** tuned offline.
@@ -433,11 +476,16 @@ docking.
 
 ---
 
-## 10. Open decisions
+## 10. Decisions
 
-- Layout A (4 props) vs B (gyro bearings): A assumed.
-- Raise `optical_sensor_max_range` (server-wide): recommended, your call.
-- Creative motors vs engine + RSCs.
-- Chunk loading: geofence to your simulation distance, or add a chunk-loader
-  mod.
+Decided (2026-12-11):
+- Optical sensor max range raised to **64** (config edited; backup kept).
+- **Engines** for the survival build, **creative motors** for testing (2.5).
+- **Stay inside simulation distance**: the geofence is a radius around the
+  player. A chunk-loader mod comes later, maybe.
+- Sensors: **SubLevel reads + optical + connector (+ gimbal)**. Altitude,
+  velocity and nav table dropped (2.4).
+
+Open:
+- Prop layout A / B / C: decide after physics test 8 (section 9) (1.3).
 - Computer ids for the drone and the station (the next free after 122).
