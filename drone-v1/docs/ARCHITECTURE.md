@@ -1,0 +1,443 @@
+# drone-v1: architecture (design phase)
+
+A tail-sitter winged drone that is **launched and caught by the 6dof-v2 arm**
+(the arm acts as the dock, like Skydio's Lightrunner and Megadock). The drone
+flies GPS waypoints as the crow flies, avoids terrain and other ships, orbits or
+hovers at the destination, then comes home and hovers while the arm reaches out
+and latches a docking connector on the drone's belly.
+
+This document sets the hardware and software requirements **before** anything
+is built. Facts tagged **[mod]** were read from the installed mod code
+(Simulated / Aeronautics 1.3.3, Sable 2.0.6, Create Avionics 0.7.0,
+cc_sable 1.3.4, Create Radar 5.1.3). Facts tagged **[test]** are inferred and
+need a short in-game check before we rely on them (see section 9).
+
+---
+
+## 1. What the physics engine actually does
+
+Everything else follows from these, so they come first.
+
+### 1.1 Sails (lift and drag) [mod]
+
+Sable applies a force to **every sail block** on a sub-level, every physics
+tick, at the block centre. `v` = the air velocity at that block (body velocity +
+ω × r, no wind), `n` = the sail's normal, `p` = air pressure at that height:
+
+| term | Create windmill sail / sail frame | Simulated symmetric sail |
+|---|---|---|
+| normal drag (opposes `v·n`, along `n`) | 0.75 · p · (v·n) | **1.75** · p · (v·n) |
+| "lift": a push along the sail's **facing**, size ∝ in-plane airspeed | **0.475** · p · \|v_in-plane\| | **0** |
+| directionless drag (opposes `v`) | 0.069 · p · \|v\| | 0.069 · p · \|v\| |
+
+What that means for the design:
+
+- **Every term is linear in airspeed, not squared.** Lift ∝ V, so level-flight
+  speed is simply `V = W / (0.475·p·k·N_sails)`, and control authority grows
+  linearly with speed. There is **no stall**.
+- **Windmill sails are one-sided.** Their lift always pushes toward the side
+  they face, whatever the angle of attack, even when the air comes from the
+  side or from behind. A flat wing at 0° angle of attack still lifts. The
+  normal-drag term acts like a lift slope on top: nose up → more push.
+  Ideal L/D for a pure-sail wing at 0° ≈ 0.475 / 0.069 ≈ 7.
+- **Symmetric sails give no lift. They are pure flat plates** with 2.3× the
+  normal force of a windmill sail. That makes them right for **fins and control
+  surfaces**: they are symmetric about 0°, they push back hard when deflected,
+  and they add no bias.
+- **The sails only see the body's own motion.** There is **no propeller wash**
+  in the lift calculation. Control surfaces have **no authority in a hover**.
+- In a hover (nose up) a vertical climb or descent is *in-plane* airflow for the
+  wing, so the wing pushes sideways toward its facing (∝ climb rate). The hover
+  controller needs a feed-forward term for it.
+
+### 1.2 Propellers [mod]
+
+- Andesite / wooden / smart propeller: thrust config 1.0, airflow 0.1.
+  Propeller bearing with sail blades: 0.2 per sail, airflow 0.05.
+- Thrust is a **pure point force along the propeller's axis at its block
+  centre**. There is **no reaction torque**: spinning props the other way does
+  nothing for yaw.
+- Thrust = config × rotation speed × airflow-scaling × air pressure. The
+  airflow scaling **falls to zero as the airspeed along the axis reaches the
+  prop's airflow speed**. Each RPM therefore has a top speed, and cruise speed
+  is limited by max RPM.
+- The prop's rotation speed eases toward the shaft speed by 15 % per tick
+  (time constant ≈ 6 ticks ≈ 0.3 s) [test: confirm thrust follows that eased
+  speed]. That 0.3 s lag is what limits hover attitude control.
+
+### 1.3 Consequence: two fixed props cannot hold a hover
+
+With props on the wings (nose up in hover), **differential thrust only gives a
+torque about one axis** (tilting sideways). Tilting toward the belly or back
+needs a thrust offset in the wing-thickness direction. Spinning about the
+vertical (heading) needs reaction torque, which isn't modelled. The control
+surfaces can't help at zero airspeed. A symmetric 2-prop tail-sitter would fall
+over the first time it stopped. Options:
+
+| | layout | hover axes | notes |
+|---|---|---|---|
+| **A (recommended)** | **4 fixed props, X layout**: two per wing, one above and one below the wing plane on short pylons | tilt both ways (differential top/bottom and left/right); heading **not controlled** (only damped by the wing) | simplest and most predictable; same blocks as your plan, two more motors |
+| B | 2 props on **gyroscopic propeller bearings** (Avionics: `setManualTarget`, `getTiltAngle`) | all three, by thrust vectoring | closest to your symmetric 2-prop idea, but bearing props are big (sail blades) and the gyro's own stabiliser dynamics are unknown [test] |
+| A+ | A plus 2 small side-facing "heading" props at the wingtips | all three | add later only if hover heading drift is a real problem |
+
+The doc assumes **A**. Heading drift in a hover doesn't block docking, because
+the arm is 6-DOF and cdock already lines up with a connector at any
+orientation. It only changes which way the arm reaches. In cruise, yaw comes
+from differential left/right thrust plus the fins.
+
+### 1.4 Other limits that shape the design
+
+| limit | value | effect |
+|---|---|---|
+| optical sensor range | **15 blocks** (`optical_sensor_max_range`, simulated-server.toml) | under 2 s of warning at 8 b/s. Raising it to ~48–64 is a server-wide config change (needs your OK). |
+| optical sensor directions | block facings only (6 axis directions in the drone's frame) | no angled fan without bearings, see 4.4 |
+| `subLevel.*` pose / velocity calls | `mainThread` → 1 game tick each [mod] | read the pose once per tick. Several reads in parallel coroutines may share one tick [test]. |
+| gimbal / altitude / velocity / nav-table / optical reads | not mainThread [mod] | free to read every tick |
+| control loop rate | CC event loop is 20 Hz (1 tick) | inner loops at 20 Hz; the 0.3 s prop lag dominates anyway |
+| chunk loading | sub-levels freeze in unloaded chunks | geofence = your simulation distance, unless a chunk-loader mod is added |
+| `computer_threads = 1` | server-wide | keep per-tick Lua work small; plan in slices with `breathe()` (lesson from the prismatic arm) |
+| Cobalt upvalue limit | 60 per function | the same `upvals.py` check as for clarm |
+| Create mechanical bearing | builds a Create contraption, **not** a Sable sub-level | sails on it probably make no lift [test]. Use **swivel bearings** for moving surfaces. |
+
+---
+
+## 2. Hardware
+
+### 2.1 Airframe (layout A)
+
+```
+                 cruise: nose ->           hover: nose up, belly faces the arm
+                                                    ^ nose
+   wingtip fin   prop(top)                          |
+      |  ________o__________________                |   [o]  [o]   props above wing
+      | |  windmill sails (wing)    |  spine        |---------------  wing (edge-on)
+      |_|________o__________________|=======>       |   [o]  [o]   props below wing
+         elevon  prop(bottom)  elevon  connector    |
+                                      on the belly  = belly connector -> arm
+```
+
+- **Wing:** windmill sails, all **facing the back (dorsal) side**, so lift is
+  "up" in cruise. Span ~9–13 blocks, chord ~3. Start with ~24–36 sails and
+  trim the count after the lift test.
+- **Elevons:** outer trailing edge on each wing, ~1 block chord × 3–4 span,
+  **symmetric sails**, each on its own **swivel bearing** (hinge along the
+  span). They handle pitch and roll in cruise. Elevons in place of ailerons plus
+  a tailplane keeps the tail-sitter tailless.
+- **Fins:** a winglet at each wingtip, **symmetric sails**, extending equally
+  above and below the wing. They give yaw stability in cruise. No rudder:
+  differential thrust does yaw. Windmill sails would push the fin sideways all
+  the time, so don't use them here.
+- **Spine/fuselage:** 1×1 (or 1×2) beam along the root chord carrying the
+  computer, wired modems, sensors and the docking connector. Keep it short and
+  light, because hover attitude response ∝ 1/inertia.
+- **Props:** 4 andesite/smart propellers in an X. Left/right spacing = wing
+  span positions. Top/bottom offset **≥ 2 blocks apart** (this is the hover
+  pitch lever arm). All point out of the nose.
+- **No landing gear.** The arm is the launcher and the dock.
+
+### 2.2 Centre of mass and balance
+
+`subLevel.getCenterOfMass()`, `getMass()` and `getInertiaTensor()` read these
+exactly once it's assembled [mod], so we measure them and don't guess.
+
+- **Span:** on the centreline.
+- **Thickness (belly–back):** midway between the top and bottom prop lines, so
+  equal thrust gives no pitch torque in a hover.
+- **Chord (nose–tail):** slightly ahead of the wing's sail-area centroid.
+  Elevon and fin sails count for 1.75/0.75 of a wing sail, because only normal
+  force restores pitch. Target static margin ~10–15 % of chord (~0.3–0.5
+  block). Too far forward means the elevons can't trim it; behind the centroid
+  makes it pitch-unstable. The nose optical sensor, computer and connector are
+  the ballast that sets this.
+- **Connector at the COM chord station,** so the arm holds the drone with
+  minimum twisting moment.
+
+### 2.3 Thrust requirement
+
+- Hover needs **total max thrust ≥ 2 × weight** (each prop ≥ ½ W at max RPM).
+  At hover each prop runs ~50 %, leaving room to steer.
+- Cruise needs thrust ≥ drag at the chosen speed (≈ W / 7 for a clean wing),
+  **and** a prop airflow speed above the cruise speed (1.2).
+- Measured, not computed: the arm is the **thrust stand**. It holds the drone
+  nose up, the drone steps RPM, the arm releases at a given RPM, and the gimbal
+  accelerometer plus the sub-level velocity give thrust = m(a + g). See
+  section 9.
+
+### 2.4 Sensors
+
+| sensor | where | gives | role |
+|---|---|---|---|
+| **CC advanced computer** | spine | brain | one computer, everything on wired modems |
+| **cc_sable SubLevel API** (on that computer) | built in | pose (pos + quaternion), linear and angular velocity, mass, COM, inertia | **primary state estimate**: exact, no GPS noise |
+| **Ender modem** | spine | rednet + GPS | telemetry, commands, cl6_track to the arm; GPS as a sanity check / re-anchor |
+| **Gimbal sensor** (Avionics) | spine | angles, angular rates, gravity, linear acceleration | 20 Hz IMU at no tick cost; fills in between pose reads; feeds the thrust test |
+| **Altitude sensor** | spine | height, air pressure, vertical speed | pressure scales lift and thrust; vertical speed |
+| **Velocity sensors ×2–3** | facing nose / back / side | airspeed along each axis | body-frame airspeed for the controller (cheap, instant) |
+| **Navigation table + lodestone compass** | spine (on the computer's face, not flat: lesson from ship 91) | bearing, distance, vertical offset, closure rate to the **dock lodestone**; heading | independent homing if GPS / pose ever fails; heading cross-check |
+| **Optical sensors ×6** | nose, tail, belly, back, both wingtips | range ≤ 15 + block name per axis | nose = obstacle ahead in cruise; belly = height above ground in cruise / **distance to the arm while docking**; tail = height above ground in hover; wingtips = side clearance |
+| **Docking connector** | belly, at COM chord | `getConnectedName()` | the latch; tells the drone it's caught |
+| *(ground)* **Plane radar** (Create Radar) | at the dock / station, not on the drone | `getTracks()` | other ships; reuse the air-defence radar tracks (72–74) too |
+
+### 2.5 Actuators
+
+| actuator | drive | CC control |
+|---|---|---|
+| 4 props | **one creative motor each**: `setGeneratedSpeed(int)`, signed, includes 0 | direct, simplest. Alternative: one engine + 4 RSCs (but RSC can't do 0, so add clutches as on the arm). |
+| 2 elevons | creative motor → **torsion spring** → swivel bearing | the torsion spring passes rotation until its limit angle and **springs back to neutral when the input stops** [mod], so `setLimit(|δ|)` plus motor sign = a servo that fails safe to neutral. Read back with the spring's `getAngle()` and the bearing [test: whether the limit is one-sided or ±]. Fallback: the arm's clutch-on-swivel closed loop. |
+
+Your idea of RSCs for the elevons is replaced by the torsion-spring servo. It
+gives smooth, rate-limited motion (motor RPM sets the slew rate: 64 RPM ≈
+380°/s) with a neutral failsafe.
+
+### 2.6 Lidar?
+
+A spinning optical sensor would sit on its own sub-level (swivel bearing), so it
+can't share the drone's wired network, and it only gives 20 rays/s at 15
+blocks. On a fast plane that's poor value. Instead:
+
+- Fixed 6-axis sensors, **plus a persistent world map**: every ray hit is
+  turned into a world point using the exact pose, and saved to disk. The drone
+  remembers terrain between flights. It isn't 2-D at all: a tilted plane
+  sweeps its rays through 3-D space as it manoeuvres.
+- A **ground lidar at the dock** (optical sensor on a bearing, fixed base, so
+  2-D works fine) can map the approach area. It's optional, for later.
+
+---
+
+## 3. System overview
+
+```
+           ender modem / rednet
+  +-----------------+   dr_*   +--------------------+   cl6_cmd    +----------------+
+  |  DRONE (1 PC)   |<-------->|  STATION (new PC)  |------------->| ARM MASTER 89  |
+  |  est/ctl/nav/   |          |  monitor + UI      |<-------------| clarm + cdock  |
+  |  plan/map/log   |          |  mission control   |  cl6_status  |  joints 83-88  |
+  +-----------------+          +--------------------+              |  EE 90         |
+          |  cl6_track (20 Hz, while docking) / cl6_docked                 ^
+          +----------------------------------------------------------------+
+                         (exactly what beacon ship 91 sends today)
+```
+
+- **Drone:** flies itself. It never depends on the link to stay in the air.
+- **Station:** the new master terminal with an advanced monitor. Mission
+  planning, visualisation, launch/recovery coordination. Talks to both.
+- **Arm (89):** unchanged in role. It gets a `drone` dock target and a network
+  command channel. The drone speaks the existing `cl6_track` / `cl6_dock` /
+  `cl6_docked` beacon protocol, so cdock's stage, glide and latch logic is
+  reused as-is.
+
+---
+
+## 4. Drone software
+
+One computer, parallel tasks, each in its own module. Following the prismatic-arm
+lesson, the **control loop never shares a coroutine with message receiving**,
+because a peripheral call drops events.
+
+### 4.1 Modules
+
+| module | job |
+|---|---|
+| `startup.lua` | boot, crash → log `CRASH` + restart straight into `recover` mode. Motors keep their last speed through a reboot, so the drone keeps flying ~1 s while the computer restarts [test]. |
+| `model.lua` | the airframe: every sail (position, normal, type), elevons, props, connector, sensors; generated from the schematic by `tools/dronemodel.py` (like armmodel.py). Mass/COM/inertia come from the SubLevel API at boot. |
+| `aero.lua` | the force model of section 1 + prop model; `forces(state, act)` → force and torque. Used by the controller (feed-forward), the predictor and the Python sim. |
+| `est.lua` | state estimator, 20 Hz: pose from `getLogicalPose` (1 tick), velocity/ω from the API or pose differences, blended with gimbal rates/accel (complementary filter); GPS + nav table as slow checks; air pressure, height above ground. |
+| `ctl.lua` | controllers (4.2) + mixer → prop RPMs and elevon angles. Ints only for RPM; models the 0.3 s prop lag. |
+| `act.lua` | actuator I/O, rate limits, servo state, the elevon wiggle self-test, emergency states. |
+| `nav.lua` | mission state machine (4.3), waypoint logic, geofence, failsafes. |
+| `sense.lua` + `map.lua` | optical rays → world hit points → voxel map (hash of 2-block cells, with confidence + last-seen), saved to `map.dat`; ground height per column. |
+| `plan.lua` | path planner (4.4), predicted path. |
+| `link.lua` | rednet: telemetry, commands, cl6_track while docking. |
+| `log.lua` / `datalog.lua` | text log + CSV, shared with 6dof-v2 (section 7). |
+| `sysid.lua` | identification manoeuvres → fitted coefficients in `drone.cfg`. |
+
+### 4.2 Control
+
+Three flight regimes share one cascaded structure:
+
+```
+ guidance  ->  attitude (quaternion error -> body rate)  ->  rate PID + feed-forward  ->  mixer
+```
+
+- **Hover** (and docking hold): position/velocity PID → desired thrust vector
+  (tilt) → attitude → rates → **4-prop mixer** (collective, top/bottom diff,
+  left/right diff). Heading is free and damped. Feed-forward cancels the wing's
+  in-plane push when climbing (1.1) and the known prop lag.
+  **Docking-hold spec: drift < 0.1 b/s and attitude < 1.5°**, so cdock can run
+  its planned glide (it needs the target < 0.25 b/s).
+- **Cruise:** L1 path following → bank command; speed by throttle; height by
+  pitch (TECS-lite). Because lift ∝ V, the trim pitch hardly changes with
+  speed. **Mixer:** elevons (pitch = together, roll = differential), yaw =
+  left/right thrust difference. Gains scheduled on p·V (dynamic authority,
+  linear here, not ½ρV²).
+- **Transitions:** *hover → cruise*: pitch over toward the belly direction
+  while adding thrust until airspeed > V_min, then hand over to cruise. *Cruise
+  → hover*: pull up through vertical, bleed speed in a climb, blend into the
+  hover mixer by airspeed. The blend weight is a single number in the log.
+
+All loops at 20 Hz. Each tick logs setpoint, measured and command for every loop.
+
+### 4.3 Mission state machine
+
+```
+ DOCKED -> PREFLIGHT -> LAUNCH -> CLIMB -> TRANSITION_OUT -> CRUISE(waypoints)
+        -> AT_TARGET (ORBIT r | HOVER) -> CRUISE(home) -> APPROACH -> TRANSITION_IN
+        -> HOVER_TO_HANDOFF -> DOCK_HOLD -> LATCHED -> SPIN_DOWN -> DOCKED
+ any -> RECOVER (attitude/rate out of bounds) / RTH (link lost N s, geofence, map unsure)
+```
+
+### 4.4 Navigation and obstacle avoidance
+
+- **Global planner:** A* on a 2.5-D grid (4×4-block cells). Each cell holds a
+  minimum safe altitude from the map (unknown cells get a conservative default),
+  with **radar tracks as moving cylinders** (position + velocity, time-aware
+  cost). The straight line is tried first ("as the crow flies"); only blocked
+  segments are re-routed. The path is smoothed to the drone's turn radius
+  (Dubins arcs). Replans at ~1 Hz, or at once when a new hit or track crosses
+  the path. Planning runs in slices so it never starves the control loop.
+- **Reactive layer (20 Hz):** if the nose ray is shorter than the stopping
+  distance, or a wingtip ray reads too short, do an immediate climbing turn
+  away. Then the global planner takes over with the new map.
+- **Terrain:** the belly ray in cruise logs ground height under the track.
+  Early flights cruise high (well above any terrain seen) until the map fills
+  in.
+- **Predicted path:** every second the drone forward-simulates its own model +
+  controller for ~10 s and sends the polyline. The station draws predicted vs
+  actual, and the logged gap between them is a direct measure of model error.
+
+---
+
+## 5. Station (new master terminal)
+
+A new computer + **advanced monitor** (and its own keyboard terminal for
+commands). Modules: `station.lua` (commands, mission files), `view.lua`
+(monitor rendering, touch to switch pages), `link.lua`. It reuses the 6dof-v2
+`ui.lua` look and logging.
+
+Monitor pages (touch tabs):
+
+1. **Map (top-down X/Z):** home/dock, geofence ring, waypoints, **planned
+   path**, **predicted path** (from the drone), **actual track** (trail,
+   coloured by mode), mapped obstacle cells (shaded by height), **radar tracks**
+   with labels and velocity vectors, drone icon with heading, and a list of
+   replan events.
+2. **Profile (distance vs height):** terrain under the path, planned height,
+   actual height.
+3. **Flight:** artificial horizon, airspeed, height, prop RPMs (bars),
+   elevon angles, mode, link age, loop timing.
+4. **Dock:** the drone connector vs the arm connector: axial / lateral /
+   angle errors as live bars + 30 s strip charts (the same numbers as cdock's
+   `alignment()`), drone drift speed, arm state (stage/glide/armed/latched).
+
+Drawn with teletext sub-pixel characters (2×3 per cell) on a 0.5-scale
+monitor. The iso dashboard on computer 77 already proves the approach.
+
+Station commands (examples): `fly <x> <y> <z> [orbit r | hover] [loiter s]`,
+`home`, `launch`, `abort`, `rth`, `log mark <text>`, `map clear`, `sysid
+<test>`.
+
+---
+
+## 6. Arm–drone coordination
+
+**Position accuracy:** both sides use world coordinates. The drone's pose is
+the SubLevel API's exact pose; the arm's connector comes from its model
+(validated at 0.05 blocks vs GPS). That's the same accuracy the ship docks
+already reach (0.02–0.10 sideways at latch).
+
+**Recovery:**
+1. The station picks a **handoff point** H in the arm's comfortable reach:
+   tool roughly horizontal, ~8–14 blocks out from J1, away from the y66–68 IK
+   branch band. In a hover the **belly faces sideways**, so the arm reaches
+   side-on. This avoids the tool-straight-up pose that is at the edge of reach
+   (lesson from the cube beacon).
+2. The drone approaches, transitions, hovers at H with the belly toward the
+   arm's J1 axis, and enters DOCK_HOLD. It starts sending `cl6_track` at 20 Hz:
+   connector centre, outward normal, up vector.
+3. The station sends the arm `dock drone`. cdock stages, glides, arms its
+   connector and latches. The **drone's belly optical sensor** reads the real
+   gap as a cross-check, logged on both sides.
+4. On latch (`cl6_docked` / `getConnectedName`), the drone **ramps thrust down
+   over ~1.5 s** so the arm takes the weight smoothly, then the motors stop and
+   the elevons go neutral. The arm uses a pre-measured drone dynamics profile
+   (`shipdyn/drone.lua`) and doesn't calibrate with the drone hanging off it.
+5. The arm tows the drone to its stow pose (ctow), and then rests.
+
+**Launch:**
+1. The arm moves the drone to the launch pose: nose up, clear of the arm and
+   ground.
+2. Pre-flight: sensor checks, elevon wiggle, then props to the estimated hover
+   RPM. The drone reports `ready`. (The arm could later also read the unload.)
+3. The station tells the arm to release. The arm disarms the connector and
+   backs out 2 blocks along the axis (existing retreat). The drone holds a
+   hover, climbs, and transitions out.
+4. A Megadock-style throw (release at speed in cruise attitude) is a later
+   upgrade.
+
+**Arm-side changes (on this branch, in `6dof-v2/src/master/`):**
+`cdock.M.TARGETS.drone = <id>`, a `cl6_cmd` rednet listener in clarm (same
+path as `remote.cmd`, logged as `RCMD`), a `release` command for launch, a
+stow pose, and `cl6_status` broadcasts so the station can show arm state.
+
+---
+
+## 7. Logging and debugging
+
+- **Same format everywhere:** `log.txt`, `epoch_ms WHO EVENT ...`, rotated at
+  200 KB. WHO = `D` (drone), `S` (station), plus the arm's `M`, `J1..J6`, `E`.
+  `tools/mergelogs.py` merge-sorts every computer's log into one timeline.
+- **Drone CSV at 20 Hz** (`data/<epoch>_flight.csv`): time, mode, pose,
+  velocities, ω, gimbal data, airspeeds, every optical range, setpoints and
+  outputs of every loop, prop commands vs reported RPM, elevon command vs
+  angle, blend weight, loop time, mainThread wait time.
+- **Event CSVs:** `replans.csv` (why, old/new path length),
+  `obstacles.csv` (new map cells, radar contacts), `docks.csv` (one line per
+  dock, matching cdock's), `sysid.csv`.
+- **Station** records everything it receives, so a flight can be **replayed on
+  the monitor** later (`replay <file>`).
+- Disk: the CC space limit is already 10 MB. The drone prunes oldest data first
+  (datalog.lua does this).
+
+---
+
+## 8. Offline simulator (before the first flight)
+
+`drone-v1/tools/sim/`: a Python 6-DOF rigid-body sim using **exactly the
+section 1 force model**, with mass/inertia from the model, prop lag, integer
+RPM, servo slew and the 15-block rays against a voxel world. It runs the **real
+Lua** through lupa, as docksim / psim do. Test cases: hover hold, step
+responses, transitions both ways, waypoint mission with a mountain and a moving
+ship, link loss, crash/restart mid-flight, and dock hold vs the cdock glide
+limits. Added to `checkall.py` so arm changes can't silently break drone
+docking.
+
+---
+
+## 9. Build and test order
+
+1. **Physics checks [test]** with scrap blocks (one evening):
+   1. one windmill sail on a light glider: which side lift pushes toward,
+      lift ∝ V
+   2. a symmetric sail gives no lift
+   3. sails on a Create mechanical bearing: lift or not
+   4. prop thrust vs RPM and the 0.3 s lag
+   5. torsion spring limit: one-sided or ±
+   6. several `subLevel` calls in one tick
+   7. motors keep spinning through a computer reboot
+2. **Build the airframe** (layout A). Export the schematic → `dronemodel.py` →
+   compare mass/COM/inertia with the SubLevel API.
+3. **Sim + controller** tuned offline.
+4. **Held tests on the arm:** sensors, elevon wiggle, thrust stand (thrust/RPM,
+   lag), hover-release tests a few blocks up over water.
+5. Hover → transitions → cruise circuit → missions → obstacles → docking.
+
+---
+
+## 10. Open decisions
+
+- Layout A (4 props) vs B (gyro bearings): A assumed.
+- Raise `optical_sensor_max_range` (server-wide): recommended, your call.
+- Creative motors vs engine + RSCs.
+- Chunk loading: geofence to your simulation distance, or add a chunk-loader
+  mod.
+- Computer ids for the drone and the station (the next free after 122).
