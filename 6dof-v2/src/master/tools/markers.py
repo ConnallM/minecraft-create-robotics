@@ -38,5 +38,15 @@ write("shapes", ["# lime square + light blue ring for `trace square|circle` (clu
       ["setblock %d %d %d light_blue_concrete" % c for c in circle] +
       ['tellraw @s {"text":"Clutch arm: square (%d blocks) and ring (%d blocks) placed","color":"green"}' % (len(square), len(circle))])
 write("shapes_clear", ["setblock %d %d %d air" % c for c in square + circle])
-write("clear", ["function clarm:points_clear", "function clarm:shapes_clear"])
-print("points %d, square %d, ring %d -> %s" % (len(points), len(square), len(circle), out))
+stations = [s for s in mk.stations.values()] if mk.stations else []
+plat, plat_clear = ["# ferry platforms (clutch arm `ferry`)"], []
+for st in stations:
+    cells = [(int(c[1]), int(c[2]), int(c[3])) for c in mk.padCells(st).values()]
+    colour = st.colour or st.name
+    plat += ["setblock %d %d %d %s_concrete" % (x, y, z, colour) for x, y, z in cells]
+    plat_clear += ["setblock %d %d %d air" % c for c in cells]
+plat.append('tellraw @s {"text":"Clutch arm: %d ferry platforms placed","color":"aqua"}' % len(stations))
+write("platforms", plat)
+write("platforms_clear", plat_clear or ["# no platforms"])
+write("clear", ["function clarm:points_clear", "function clarm:shapes_clear", "function clarm:platforms_clear"])
+print("points %d, square %d, ring %d, platforms %d -> %s" % (len(points), len(square), len(circle), len(stations), out))

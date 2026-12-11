@@ -1,0 +1,39 @@
+# Generated from computer 89's markers.lua by tools/markers.py - edit that, not this.
+# ferry platforms (clutch arm `ferry`)
+setblock -258 62 1801 orange_concrete
+setblock -257 62 1801 orange_concrete
+setblock -258 62 1802 orange_concrete
+setblock -257 62 1802 orange_concrete
+setblock -258 62 1803 orange_concrete
+setblock -257 62 1803 orange_concrete
+setblock -267 62 1823 yellow_concrete
+setblock -267 62 1824 yellow_concrete
+setblock -268 62 1823 yellow_concrete
+setblock -268 62 1824 yellow_concrete
+setblock -269 62 1823 yellow_concrete
+setblock -269 62 1824 yellow_concrete
+setblock -263 62 1793 cyan_concrete
+setblock -263 62 1792 cyan_concrete
+setblock -262 62 1793 cyan_concrete
+setblock -262 62 1792 cyan_concrete
+setblock -261 62 1793 cyan_concrete
+setblock -261 62 1792 cyan_concrete
+setblock -281 64 1821 blue_concrete
+setblock -281 64 1822 blue_concrete
+setblock -282 64 1821 blue_concrete
+setblock -282 64 1822 blue_concrete
+setblock -283 64 1821 blue_concrete
+setblock -283 64 1822 blue_concrete
+setblock -288 65 1803 magenta_concrete
+setblock -289 65 1803 magenta_concrete
+setblock -288 65 1802 magenta_concrete
+setblock -289 65 1802 magenta_concrete
+setblock -288 65 1801 magenta_concrete
+setblock -289 65 1801 magenta_concrete
+setblock -276 63 1793 purple_concrete
+setblock -276 63 1792 purple_concrete
+setblock -275 63 1793 purple_concrete
+setblock -275 63 1792 purple_concrete
+setblock -274 63 1793 purple_concrete
+setblock -274 63 1792 purple_concrete
+tellraw @s {"text":"Clutch arm: 6 ferry platforms placed","color":"aqua"}

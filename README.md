@@ -12,7 +12,7 @@ programs and demo datapack. Start with the project's README.
 | Project | What it is |
 |---|---|
 | [6dof-v1](6dof-v1/) | The first six-axis arm (61 blocks tall). Sequenced gearshifts drive each joint by commanded angle, with full position and orientation IK, square/circle/axes/pick-and-place/dance demos and airship docking. |
-| [6dof-v2](6dof-v2/) | A compact, faster and more precise six-axis arm (about 25 blocks tall, every joint in a 3×3×3 module). Each joint has a speed controller and a clutch, runs a closed loop on the swivel bearing's own angle, and is geared 1:4. It lands within 0.1° per joint, repeats a pose within about 0.03 blocks, and traces continuous paths smoothly. |
+| [6dof-v2](6dof-v2/) | A faster and more precise six-axis arm (about 33 blocks tall, every joint in a 3×3×3 module). Each joint has a speed controller and a clutch, runs a closed loop on the swivel bearing's own angle, and is geared 1:4. It lands within 0.1° per joint, repeats a pose within about 0.03 blocks and traces continuous paths smoothly. It docks with and tows airships, ferries players between platforms, and folds flat to rest. |
 
 ## Common requirements
 

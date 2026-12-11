@@ -22,14 +22,18 @@ local ik   = dofile("ik.lua")        -- inverse kinematics on the same model
 ik.init(kin)
 local markers = dofile("markers.lua")   -- demo marker blocks (world coords)
 local cdemo = dofile("cdemo.lua")    -- points / trace / dance demos
+local cdock = dofile("cdock.lua")    -- dock with a flying ship
 ik.yield = cdemo.yield
 kin.yield = cdemo.yield
--- Keep every move out of the demo markers and the builds next to the arm.
-do
+-- Keep every move out of the demo markers and the builds next to the arm
+-- (groups can be switched off with `obstacles`).
+local function setObstacles()
     local obs = markers.all()
     for _, b in ipairs(dofile("worldobs.lua")) do obs[#obs + 1] = b end
     kin.setObstacles(obs, ik.toSchem)
+    return #obs
 end
+setObstacles()
 
 -- ---------- logging ----------
 -- Same format as the joints/EE ("epoch_ms WHO EVENT ..."), os.epoch("utc") is
@@ -57,13 +61,21 @@ local function LOG(fmt, ...)
     end)
 end
 pcall(openLog)
-local _print = print
+local ui = dofile("ui.lua")     -- the screen: status bars, progress, short messages
+-- print = detail: always logged, on screen only with `verbose on`.
+-- say / good / warn / err = the short lines meant for the screen (also logged).
 local function print(...)
-    _print(...)
     local parts = {}
     for i = 1, select("#", ...) do parts[#parts + 1] = tostring(select(i, ...)) end
-    for l in table.concat(parts, " "):gmatch("[^\n]+") do LOG("OUT %s", l) end
+    for l in table.concat(parts, " "):gmatch("[^\n]+") do
+        LOG("OUT %s", l)
+        if ui.verbose then ui.dim(l) end
+    end
 end
+local function say(t, col) LOG("OUT %s", t) ui.say(t, col) end
+local function good(t) LOG("OUT %s", t) ui.good(t) end
+local function warn(t) LOG("OUT %s", t) ui.warn(t) end
+local function err(t) LOG("OUT ! %s", t) ui.err(t) end
 LOG("START clarm")
 
 -- ---------- master power clutch ----------
@@ -81,7 +93,7 @@ for _, n in ipairs(peripheral.getNames()) do
     end
 end
 if #outs == 0 then
-    print("WARNING: no redstone relay - master clutch uses this computer's own sides")
+    warn("No redstone relay - the master clutch uses this computer's own sides")
     for _, s in ipairs(redstone.getSides()) do
         outs[#outs + 1] = function(on) redstone.setOutput(s, on) end
     end
@@ -93,8 +105,9 @@ local function powerOff()
     if powered then LOG("POWER off") end
     needSync = true
     powered = false
+    ui.setPower(false)
 end
-local function powerOnRaw() for _, f in ipairs(outs) do f(false) end powered = true LOG("POWER on") end
+local function powerOnRaw() for _, f in ipairs(outs) do f(false) end powered = true LOG("POWER on") ui.setPower(true) end
 powerOff()
 if #relayNames > 0 then
     for _, s in ipairs(redstone.getSides()) do redstone.setOutput(s, false) end   -- relay is the clutch
@@ -107,11 +120,17 @@ rednet.open(peripheral.getName(modem))
 local angles, online, info = {}, {}, {}
 local eeOnline = false
 
+-- Ask every joint (and the EE) for its angle. Returns as soon as everyone
+-- expected has answered (normally a tick or two) instead of always waiting out
+-- the timeout, which used to add a second or more before every demo move.
+local eeExpected = true
 local function sync(timeout)
     online, eeOnline = {}, false
     rednet.broadcast({}, P .. "sync")
     local deadline = os.clock() + (timeout or 1.5)
+    local nJ = 0
     while true do
+        if nJ >= NJ and (eeOnline or not eeExpected) then break end
         local rem = deadline - os.clock()
         if rem <= 0 then break end
         local id, m = rednet.receive(P .. "ready", rem)
@@ -119,6 +138,7 @@ local function sync(timeout)
         if type(m) == "table" then
             if m.joint == 0 then eeOnline = true
             elseif m.joint then
+                if not online[m.joint] then nJ = nJ + 1 end
                 online[m.joint] = true
                 angles[m.joint] = m.angle
                 info[m.joint] = {held = m.held, clutch = m.clutch, sign = m.sign, id = id,
@@ -126,21 +146,25 @@ local function sync(timeout)
             end
         end
     end
+    eeExpected = eeOnline
+    ui.setOnline(nJ, eeOnline)
 end
 
 local function printStatus()
     for j = 1, NJ do
         if online[j] then
             local s = info[j].sign
-            print(string.format(" J%d  %8.2f  %s via %s  dir %s  (#%d)", j, angles[j],
-                info[j].held and "held" or "ENGAGED", tostring(info[j].clutch), s == 0 and "unlearned" or tostring(s), info[j].id))
+            local ok = info[j].held and s ~= 0
+            say(string.format(" J%d %8.2f deg  %s%s", j, angles[j], info[j].held and "held" or "ENGAGED",
+                s == 0 and "  (direction not learned yet)" or ""), ok and colors.white or colors.orange)
         else
-            print(string.format(" J%d  OFFLINE", j))
+            say(string.format(" J%d  OFFLINE", j), colors.red)
         end
     end
-    print(" EE  " .. (eeOnline and "online" or "OFFLINE"))
-    print(" MASTER POWER " .. (powered and "ON" or "off"))
-    print(string.format(" max RPM %d%s", maxRpm, maxRpm == 1 and " (constant 1 RPM test mode)" or ""))
+    say(" EE  " .. (eeOnline and "online" or "OFFLINE - no GPS checks"), eeOnline and colors.white or colors.orange)
+    if maxRpm ~= prof.RSC_MAX or rampT ~= prof.RAMP_T then
+        say(string.format(" (max RPM %d, ramps %.2fs)", maxRpm, rampT), colors.lightGray)
+    end
 end
 
 local function shortestDelta(a, b)
@@ -161,11 +185,10 @@ local function powerOn()
     end
     if #bad > 0 then
         powerOff()
-        print("Master power stays OFF: " .. table.concat(bad, ", "))
+        err("Master power stays off: " .. table.concat(bad, ", "))
         return false
     end
     powerOnRaw()
-    print("Master power ON")
     return true
 end
 
@@ -214,19 +237,19 @@ local function rawMove(targets)
         elseif e == "key" and a == keys.space then
             powerOff()
             rednet.broadcast({}, P .. "stop")
-            print("STOP: master power off, clutches released")
+            warn("STOPPED - master power off, clutches released")
         elseif e == "timer" and a == timer then
-            for j in pairs(waiting) do print("J" .. j .. " timed out") end
+            for j in pairs(waiting) do err("J" .. j .. " didn't finish in time") end
             powerOff()
             rednet.broadcast({}, P .. "stop")
-            print("Master power OFF (timeout)")
+            err("Master power off (timeout)")
             break
         end
     end
     for _, r in pairs(results) do
         if FAULTS[r.why] and powered then
             powerOff()
-            print("Master power OFF: J" .. r.joint .. " reported " .. r.why)
+            err("Master power off: J" .. r.joint .. " reported " .. r.why)
         end
     end
     local first, last = math.huge, 0
@@ -261,32 +284,49 @@ end
 -- Safe move: refuses poses / paths the voxel model says collide, and splits a
 -- move whose limited joint would otherwise take the short way round through
 -- its limit (joints always turn the short way).
+-- J3 or J5 past its normal range = the arm is (part) folded into its rest pose:
+-- only rest / unrest / home may move it from there.
+local function folded(q)
+    for _, j in ipairs({3, 5}) do
+        local lim, a = kin.LIMITS[j], q[j] or 0
+        if a < lim[1] or a > lim[2] then return true end
+    end
+    return false
+end
+
+local moveCount = 0   -- every move / trajectory started (restAfterTask: did the task move?)
 local function move(targets, opts)
     opts = opts or {}
+    moveCount = moveCount + 1
     if not powered and not powerOn() then return {} end   -- auto power on (re-checks every clutch is held)
     local known = true
     for j = 1, NJ do if angles[j] == nil or not online[j] then known = false end end
     if needSync or not known then sync(1) end
     for j in pairs(targets) do
         if info[j] and info[j].needIdent then
-            print("J" .. j .. " doesn't know which relay is its clutch yet - run: ident")
+            err("J" .. j .. " doesn't know which relay is its clutch yet - run: ident")
             return {}
         end
     end
     local from, to = {}, {}
     for j = 1, NJ do
         if not online[j] then
-            if targets[j] then print("J" .. j .. " is offline - not moving") return {} end
+            if targets[j] then err("J" .. j .. " is offline - not moving") return {} end
         end
         from[j] = angles[j] or 0
         to[j] = targets[j] or from[j]
     end
-    if not opts.unsafe then
+    if not opts.rest and folded(from) then
+        err("The arm is folded in its rest pose - type unrest (or home) first") return {}
+    end
+    -- opts.checked: the caller's plan already validated this exact pose and path
+    -- against the same model offline (demo plans), so skip the slow re-check
+    if not opts.unsafe and not opts.checked then
         local why = kin.poseProblem(to)
-        if why then print("REFUSED: target pose unsafe - " .. why) LOG("REFUSE pose %s", why) return {} end
+        if why then err("Refused: that pose would hit something - " .. why) LOG("REFUSE pose %s", why) return {} end
         local pwhy, at = kin.pathProblem(from, to)
         if pwhy then
-            print("REFUSED: path unsafe - " .. pwhy)
+            err("Refused: the way there would hit something - " .. pwhy)
             print(string.format("  at J=%.0f %.0f %.0f %.0f %.0f %.0f", at[1], at[2], at[3], at[4], at[5], at[6]))
             LOG("REFUSE path %s", pwhy)
             return {}
@@ -320,6 +360,7 @@ local TRAJ_FAULTS = {stall = true, wrongway = true, error = true, timeout = true
 
 local function runTraj(qs, dt, opts)
     opts = opts or {}
+    moveCount = moveCount + 1
     local n = #qs
     if n < 2 then return nil end
     local moving = {}
@@ -329,18 +370,24 @@ local function runTraj(qs, dt, opts)
         end
     end
     local start = {}
-    for j = 1, NJ do start[j] = ik.norm180(qs[1][j]) end
-    move(start)
+    for j = 1, NJ do
+        -- already (nearly) there: aim the short way round from the reading, so a
+        -- joint at 179.93 asked for -180 doesn't get a 360 deg "move" split in two
+        local a = angles[j]
+        local d = a and shortestDelta(a, qs[1][j])
+        if d and math.abs(d) < 5 then start[j] = a + d else start[j] = ik.norm180(qs[1][j]) end
+    end
+    move(start, {checked = opts.checked, rest = opts.rest})
     if not powered then return nil end
     sync(1)
     for j = 1, NJ do
         if not online[j] or math.abs(shortestDelta(angles[j] or 0, start[j])) > 0.5 then
-            print(string.format("J%d isn't at the trajectory start (%.2f vs %.2f) - not starting", j, angles[j] or 0, start[j]))
+            err(string.format("J%d isn't at the start of the motion (%.2f vs %.2f) - not starting", j, angles[j] or 0, start[j]))
             return nil
         end
     end
     if #moving == 0 then return {} end
-    local t0 = os.epoch("utc") + 800
+    local t0 = os.epoch("utc") + 400
     for _, j in ipairs(moving) do
         local series = {}
         for i = 1, n do series[i] = qs[i][j] end
@@ -349,6 +396,7 @@ local function runTraj(qs, dt, opts)
     local dur = (n - 1) * dt
     LOG("TRAJ send joints=%s n=%d dt=%.2f dur=%.1f", table.concat(moving, ","), n, dt, dur)
     print(string.format("following a %.1fs trajectory on %d joint(s)  [space = STOP]", dur, #moving))
+    ui.timed(dur + 0.4)
     local results, waiting, pending = {}, {}, #moving
     for _, j in ipairs(moving) do waiting[j] = true end
     local function collect()
@@ -365,22 +413,23 @@ local function runTraj(qs, dt, opts)
                 if TRAJ_FAULTS[b.why] and powered then
                     powerOff()
                     rednet.broadcast({}, P .. "stop")
-                    print("Master power OFF: J" .. b.joint .. " reported " .. tostring(b.why))
+                    err("Master power off: J" .. b.joint .. " " .. (b.why == "trackerr" and "fell behind its path" or ("reported " .. tostring(b.why))))
                 end
             elseif e == "key" and a == keys.space then
                 powerOff()
                 rednet.broadcast({}, P .. "stop")
-                print("STOP: master power off, clutches released")
+                warn("STOPPED - master power off, clutches released")
             elseif e == "timer" and a == timer then
-                for j in pairs(waiting) do print("J" .. j .. " timed out") end
+                for j in pairs(waiting) do err("J" .. j .. " didn't finish in time") end
                 powerOff()
                 rednet.broadcast({}, P .. "stop")
-                print("Master power OFF (timeout)")
+                err("Master power off (timeout)")
                 return
             end
         end
     end
     if opts.beat then parallel.waitForAny(collect, function() opts.beat(t0) end) else collect() end
+    ui.noBar()
     needSync = true
     return results
 end
@@ -396,10 +445,10 @@ local function ident(only)
     for j = 1, NJ do
         if online[j] and (info[j].relays or 0) > 1 and (not only or only == j) then list[#list + 1] = j end
     end
-    if #list == 0 then print("No joint has more than one relay - nothing to identify") return true end
+    if #list == 0 then say("No joint has more than one relay - nothing to identify") return true end
     if not powered and not powerOn() then return false end
     for _, j in ipairs(list) do
-        print(string.format("J%d: dropping its %d relays one at a time (expect a ~1 deg twitch)...", j, info[j].relays))
+        ui.task(string.format("Finding J%d's clutch relay (~1 deg twitch)", j))
         rednet.broadcast({joint = j}, P .. "ident")
         local m
         local deadline = os.clock() + 12
@@ -410,12 +459,12 @@ local function ident(only)
             if not mm then m = nil break end
             if type(mm) == "table" and mm.joint == j then m = mm break end
         end
-        if not m then print("  J" .. j .. " didn't answer - master power off") powerOff() return false end
+        if not m then err("J" .. j .. " didn't answer - master power off") powerOff() return false end
         LOG("IDENT J%d result=%s clutch=%s report=%s", j, tostring(m.result), tostring(m.clutch), tostring(m.report))
-        print(string.format("  J%d: %s  clutch = %s   (moved: %s)", j,
+        say(string.format("J%d: %s  clutch = %s   (moved: %s)", j,
             m.result == "changed" and "CORRECTED the wiring guess" or tostring(m.result), tostring(m.clutch), tostring(m.report)))
         if m.result ~= "ok" and m.result ~= "changed" and m.result ~= "single" then
-            print("  J" .. j .. ": couldn't tell (no relay or more than one moved it) - master power off")
+            err("J" .. j .. ": couldn't tell which relay is the clutch - master power off")
             powerOff()
             return false
         end
@@ -432,10 +481,10 @@ local function where()
     local deadline = os.clock() + 6
     while true do
         local rem = deadline - os.clock()
-        if rem <= 0 then print("EE did not answer (is computer 90 on, and GPS hosts in range?)") return nil end
+        if rem <= 0 then err("The end effector didn't answer (is computer 90 on, GPS in range?)") return nil end
         local id, m = rednet.receive(P .. "locate", rem)
         if id and type(m) == "table" and m.joint == 0 then
-            if m.fail then print("EE: GPS fix failed") return nil end
+            if m.fail then err("End effector: GPS fix failed") return nil end
             LOG("EE x=%.3f y=%.3f z=%.3f spread=%.3f n=%d", m.x, m.y, m.z, m.spread or 0, m.n or 0)
             print(string.format(" EE  %.3f %.3f %.3f  (+/-%.3f over %d fixes)", m.x, m.y, m.z, m.spread, m.n))
             -- compare with where the model says the EE should be for the current joint angles
@@ -443,6 +492,8 @@ local function where()
             local px, py, pz = kin.eeWorld(q)
             m.err = math.sqrt((m.x - px)^2 + (m.y - py)^2 + (m.z - pz)^2)
             print(string.format(" model %.3f %.3f %.3f  -> off by %.3f blocks", px, py, pz, m.err))
+            say(string.format("End effector (GPS) %.2f %.2f %.2f - %.3f blocks from the model", m.x, m.y, m.z, m.err),
+                m.err < 0.1 and colors.lime or colors.orange)
             LOG("EE model x=%.3f y=%.3f z=%.3f err=%.3f", px, py, pz, m.err)
             return m
         end
@@ -453,19 +504,19 @@ end
 -- the miss at each step size and whether returning to the start is repeatable.
 local function test(j, steps)
     sync(1)
-    if not online[j] then print("J" .. j .. " offline") return end
+    if not online[j] then err("J" .. j .. " offline") return end
     local a0 = angles[j]
     local sizes = steps or {10, 5, 2, 1, 0.5}
     local sum, n, worst = 0, 0, 0
     for _, s in ipairs(sizes) do
         for _, t in ipairs({a0 + s, a0, a0 - s, a0}) do
             local r = move({[j] = t})[j]
-            if not r or not powered then print("aborted") return end
+            if not r or not powered then err("aborted") return end
             local m = math.abs(r.miss)
             sum, n, worst = sum + m, n + 1, math.max(worst, m)
         end
     end
-    print(string.format("J%d test: %d moves, mean |miss| %.2f, worst %.2f deg (at max RPM %d)", j, n, sum / n, worst, maxRpm))
+    good(string.format("J%d test: %d moves, mean miss %.2f, worst %.2f deg", j, n, sum / n, worst))
 end
 
 -- Repeatability: go to a pose, locate EE, go home, come back, locate again.
@@ -476,7 +527,7 @@ local function repeatability(targets, reps)
         for j in pairs(targets) do home[j] = 0 end
         move(home)
         move(targets)
-        if not powered then print("aborted") return end
+        if not powered then err("aborted") return end
         sleep(0.5)
         local p = where()
         if p then pts[#pts + 1] = p end
@@ -489,7 +540,7 @@ local function repeatability(targets, reps)
     for _, p in ipairs(pts) do
         worst = math.max(worst, math.sqrt((p.x - mx)^2 + (p.y - my)^2 + (p.z - mz)^2))
     end
-    print(string.format("EE repeatability over %d runs: worst %.3f blocks from mean", #pts, worst))
+    good(string.format("End effector repeatability over %d runs: worst %.3f blocks from the mean", #pts, worst))
 end
 
 local function parsePose(words, from)
@@ -539,8 +590,8 @@ local function assemble(j)
     powerOff()
     sync(2)
     for k = 1, NJ do
-        if not online[k] then print("J" .. k .. " offline - not assembling") return false end
-        if k ~= j and not info[k].held then print("J" .. k .. " clutch not held - not assembling") return false end
+        if not online[k] then err("J" .. k .. " offline - not assembling") return false end
+        if k ~= j and not info[k].held then err("J" .. k .. " clutch not held - not assembling") return false end
     end
     rednet.broadcast({joint = j}, P .. "assemble")
     local ack = false
@@ -549,15 +600,15 @@ local function assemble(j)
         local _, m = rednet.receive(P .. "asmack", deadline - os.clock())
         if type(m) == "table" and m.joint == j then ack = true break end
     end
-    if not ack then print("J" .. j .. " did not acknowledge assemble") return false end
-    if not quiet(j, true) then quiet(j, false) print("Some joints didn't go quiet - not assembling") return false end
+    if not ack then err("J" .. j .. " didn't acknowledge assemble") return false end
+    if not quiet(j, true) then quiet(j, false) err("Some joints didn't go quiet - not assembling") return false end
     LOG("ASSEMBLE J%d pulse=%.2f", j, ASM_PULSE)
     powerOnRaw()
     sleep(ASM_PULSE)
     powerOff()
     quiet(j, false)
     rednet.broadcast({joint = j}, P .. "asmdone")
-    print(string.format("J%d: pulsed %.2fs, waiting for the computers above it to come back...", j, ASM_PULSE))
+    ui.task(string.format("Assembling J%d: waiting for the joints above", j))
     -- computers carried by the new sub-level reboot; give them time, then confirm
     local t0 = os.clock()
     while true do
@@ -569,20 +620,21 @@ local function assemble(j)
         end
         if ok then break end
         if os.clock() - t0 > 20 then
-            print("Still waiting on " .. table.concat(waitingFor, ", ") .. " after 20s - giving up")
+            err("Still waiting on " .. table.concat(waitingFor, ", ") .. " after 20s - giving up")
             return false
         end
     end
-    print(string.format("J%d assembled step done, all joints holding (J%d at %.2f)", j, j, angles[j] or 0))
+    say(string.format("J%d assembled", j))
     return true
 end
 
 -- Top-down so each assembly carries as little as possible.
 local function assembleAll()
     for j = NJ, 1, -1 do
-        if not assemble(j) then print("Stopped at J" .. j) return false end
+        ui.steps(NJ - j, NJ)
+        if not assemble(j) then err("Stopped at J" .. j) return false end
     end
-    print("All joints assembled. Master power is off - next move turns it on.")
+    good("All joints assembled.")
     return true
 end
 
@@ -602,7 +654,7 @@ local function demo()
     sync(2)
     local missing = {}
     for j = 1, NJ do if not online[j] then missing[#missing + 1] = "J" .. j end end
-    if #missing > 0 then print("Demo needs every joint online; missing " .. table.concat(missing, ", ")) return end
+    if #missing > 0 then err("The demo needs every joint online; missing " .. table.concat(missing, ", ")) return end
 
     local stats = {}
     for j = 1, NJ do stats[j] = {n = 0, sum = 0, worst = 0, faults = 0} end
@@ -610,7 +662,11 @@ local function demo()
     LOG("DEMO start maxrpm=%d", maxRpm)
 
     -- One demo move: record each joint's miss; false = stop/fault, abort the demo.
+    local TOTAL, done = 2 + 4 * NJ + 2 * #DEMO_POSES * 2, 0
     local function dmove(targets, label)
+        done = done + 1
+        ui.task("Joint demo: " .. label)
+        ui.steps(done, TOTAL)
         print(">> " .. label)
         local res = move(targets)
         if not powered then return false end      -- space / fault / leak cut power
@@ -658,13 +714,12 @@ local function demo()
     if not aborted then home("finish at home") end
 
     -- Summary
-    print("")
-    print(aborted and "DEMO ABORTED - partial results:" or "DEMO COMPLETE")
-    print(string.format(" %.0fs at max %d RPM", os.clock() - t0, maxRpm))
-    print(" joint  moves  mean|miss|  worst  faults")
+    if aborted then err("Demo stopped - partial results:") else good(string.format("Demo complete in %.0fs", os.clock() - t0)) end
+    say(" joint  moves  mean miss  worst  faults", colors.lightGray)
     for j = 1, NJ do
         local s = stats[j]
-        print(string.format("  J%d    %3d     %5.2f     %5.2f   %d", j, s.n, s.n > 0 and s.sum / s.n or 0, s.worst, s.faults))
+        say(string.format("  J%d    %3d     %5.2f    %5.2f    %d", j, s.n, s.n > 0 and s.sum / s.n or 0, s.worst, s.faults),
+            s.faults > 0 and colors.red or colors.white)
         LOG("DEMO J%d moves=%d mean=%.3f worst=%.3f faults=%d", j, s.n, s.n > 0 and s.sum / s.n or 0, s.worst, s.faults)
     end
     for i = 1, #DEMO_POSES do
@@ -672,93 +727,277 @@ local function demo()
         if pts and #pts >= 2 then
             local a, b = pts[1], pts[2]
             local d = math.sqrt((a.x - b.x)^2 + (a.y - b.y)^2 + (a.z - b.z)^2)
-            print(string.format(" pose %d EE repeat error %.3f blocks (GPS +/-%.3f)", i, d,
+            say(string.format(" pose %d: back within %.3f blocks (GPS +/-%.3f)", i, d,
                 math.max(a.spread or 0, b.spread or 0)))
             LOG("DEMO pose%d ee_repeat=%.3f", i, d)
         end
     end
-    if not eeOnline then print(" (EE offline - no position check)") end
+    if not eeOnline then warn(" (end effector offline - no position check)") end
     LOG("DEMO %s", aborted and "aborted" or "done")
 end
 
-dyn.init({P = P, NJ = NJ, kin = kin, prof = prof, move = move, sync = sync, angles = angles,    LOG = LOG, print = print, getMaxRpm = function() return maxRpm end, getRamp = function() return rampT end})
-cdemo.init({kin = kin, ik = ik, markers = markers, move = move, runTraj = runTraj, sync = sync, angles = angles,
-    where = where, LOG = LOG, print = print, isPowered = function() return powered end,
+dyn.init({P = P, NJ = NJ, kin = kin, prof = prof, move = move, sync = sync, angles = angles,    LOG = LOG, print = say, getMaxRpm = function() return maxRpm end, getRamp = function() return rampT end})
+cdemo.init({P = P, kin = kin, ik = ik, markers = markers, move = move, runTraj = runTraj, sync = sync, angles = angles,
+    where = where, LOG = LOG, print = print, ui = ui, say = say, good = good, warn = warn, err = err,
+    isPowered = function() return powered end,
     eeOnline = function() return eeOnline end})
-local HELP = [[
-status              joints, clutches, EE, master power
-power on | off      master power (auto-on at start and before moves;
-                    needs all 6 clutches held; faults cut it at once)
-j <n> <deg>         move joint n to an absolute angle
-jr <n> <deg>        move joint n by a relative amount
-pose a1 .. a6       move several joints together (_ = leave)
-home                all joints to 0
-test <n>            out-and-back step test on joint n
-demo                every joint, then combined poses + EE repeatability
-markers             how to place / clear the demo marker blocks
-points              touch every red marker
-trace square|circle [hover] [speed]
-                    glide the tip around the lime square / blue ring
-                    (hover: blocks above them, default 1; speed: blocks/s, default 1.5)
-dance [beats]       mechanical-arm jukebox rave (default 32 beats)
-touch x y z         touch the top (or a side) of any world block
-replan              forget saved demo plans (after changing markers/model)
-assemble <n|all>    first turn of a bearing, safely (all = J6 down to J1)
-spin <n> [s] [rpm] [quiet]
-                    diagnostic: hold joint n's clutch engaged for s seconds
-                    (default 6) at a slow RSC speed (default 2) - watch the drive;
-                    quiet = every other joint at RSC 0 with its clutch relay off
-ident [n]           find each joint's clutch relay by movement (joints with a
-                    second, always-on gearshift relay; runs by itself if needed)
-where               EE GPS position vs where the model says it should be
-check a1 .. a6      would this pose collide? (_ = current angle)
-limits              joint limits from the voxel model
-dyn                 predicted oscillation / damping / sag per joint
-ring <n> [deg]      step joint n and measure the real ring-down (default 20)
-rep <reps> a1..a6   EE repeatability at a pose (home between)
-slow | fast         max 1 RPM | max (bearing limit, default; ramps set real speed)
-speed <rpm>         set max RSC RPM (1-256; each joint caps at 96 / its gear)
-ramp <s>            speed-ramp length (default 1.0; longer = less ringing, slower)
-settle on|off       wait for the arm to stop swinging after each move
-stop                master power off + release every clutch
-outputs             show what every side is outputting (debug)
-(a joint that moves while held = clutch not wired: power cuts automatically)
-recal [n]           forget drive direction (relearned next move)
-reboot [n]          reboot joints (cuts master power first)
-help | quit         (quit / Ctrl+T also cut master power)]]
+cdock.init({P = P, kin = kin, ik = ik, move = move, sync = sync, angles = angles, LOG = LOG, ui = ui,
+    say = say, good = good, warn = warn, err = err, planLegs = cdemo.planLegs, dyn = dyn, cdemo = cdemo, runTraj = runTraj,
+    isPowered = function() return powered end, powerOn = powerOn, powerOff = powerOff,
+    markSync = function() needSync = true end})
+local W_ = colors.white
+local HELP_MAIN = {
+    {"DEMOS", colors.yellow},
+    {"points", W_, "touch every red marker"},
+    {"trace circle|square", W_, "glide around the shapes"},
+    {"ride tip|face [speed]", W_, "stand on it and ride"},
+    {"dance", W_, "jukebox dance"},
+    {"ferry [station]", W_, "platform-to-platform rides"},
+    {"dock cube|ship [tow X Y Z]", W_, "dock (and tow)"},
+    {"demo", W_, "every joint + accuracy"},
+    {"touch x y z", W_, "touch any block"},
+    {"MOVE", colors.yellow},
+    {"home  j / jr n deg", W_, "home (rest), joint to / by"},
+    {"pose a1..a6", W_, "several joints (_ = leave)"},
+    {"unrest", W_, "unfold to upright (all 0)"},
+    {"OTHER", colors.yellow},
+    {"status where markers", W_, "stop quit"},
+    {"help all", colors.lightGray, "setup + testing commands"},
+}
+local HELP_ALL = {
+    {"SETUP / TESTING", colors.yellow},
+    {"assemble n|all  ident [n]  recal [n]", W_},
+    {"reboot [n]  power on|off  outputs", W_},
+    {"ring n [deg]  dyn  spin n [s] [rpm] [quiet]", W_},
+    {"test n  rep reps a1..a6  check a1..a6  limits", W_},
+    {"speed rpm  slow  fast  ramp s  settle on|off", W_},
+    {"replan  verbose on|off", W_},
+    {"obstacles [platforms|points|shapes on|off]", W_},
+    {"OPTIONS", colors.yellow},
+    {"points check  trace <shape> [hover] [speed] [check]", W_},
+    {"ride tip|face [speed]  dance [beats]", W_},
+    {"ferry [station] [speed]", W_, "speed 0.5-6, Q stops"},
+    {"dock cube|ship [gap] [nocal] [tow X Y Z]", W_},
+    {" tow: [free] [speed S] [nohull]  free=may tilt", W_},
+    {"space bar = emergency stop during a move", colors.lightGray},
+}
+
+-- One line after a manual move: done, and how close the worst joint landed.
+local function moveReport(res)
+    local worst, wj, n = 0, nil, 0
+    for j, r in pairs(res or {}) do
+        n = n + 1
+        if math.abs(r.miss or 0) >= worst then worst, wj = math.abs(r.miss or 0), j end
+    end
+    if n == 0 then return end
+    if powered then good(string.format("Done - every joint within %.2f deg (worst J%d)", worst, wj)) end
+end
+
+-- ---------- rest pose = home (long revolute arm) ----------
+-- One smooth trajectory, every joint starting and stopping together: J4 and J5
+-- turn 180 (the wrist clears the J2-J3 link, the tool folds up beside the
+-- forearm) while J3 folds the forearm down until J5's module sits a block
+-- above J2's. The wrist leads and J3 lags (straight lockstep would drive the
+-- tool through the upper arm at ~125 deg). From pose q0 (u = 0) to R (u = 1):
+--   J4, J5: q0 + (R - q0)(1 - (1-u)^2)   J3: q0 + (R - q0) u^2   others: linear
+-- From upright to rest this was checked block-exactly offline (rotated-cube
+-- test, scratchpad foldpath.py): min gap 0.70 blocks, 0.62 with 4 deg of
+-- tracking error. From anywhere else every way of getting each joint to 180
+-- (+ or -) is tried, shortest first, and the first that clears is used.
+-- Every path is checked here with J3 / J5 free to pass their normal ranges.
+local REST_DEG_S = 70      -- peak joint speed: at 180 and 100 deg/s the wrist fell >4 deg behind in game (trackerr)
+local REST_DT = 0.05       -- s between trajectory samples
+local REST_CLEAR = 0.3     -- blocks of extra clearance the fold checks demand (exact test: >= 0.53 on test poses)
+local REST = {0, 0, 180, 180, 180, 0}
+local UPRIGHT = {0, 0, 0, 0, 0, 0}
+local function foldPath(q0, R)
+    return function(u)
+        local lead, lag = 1 - (1 - u) ^ 2, u * u
+        local q = {}
+        for j = 1, NJ do
+            local h = (j == 4 or j == 5) and lead or (j == 3 and lag or u)
+            q[j] = q0[j] + (R[j] - q0[j]) * h
+        end
+        return q
+    end
+end
+local restPose = foldPath(UPRIGHT, REST)
+local function norm180(a) return (a + 180) % 360 - 180 end
+-- where on the upright<->rest path the arm is (u) and how far off it (worst joint, deg)
+local function restU(q)
+    local x = {}
+    for j = 1, NJ do x[j] = q[j] or 0 end
+    for _, j in ipairs({3, 4, 5}) do if x[j] < -90 then x[j] = x[j] + 360 end end   -- the fold reads +-180
+    local bu, bd = 0, math.huge
+    for i = 0, 400 do
+        local p, d = restPose(i / 400), 0
+        for j = 1, NJ do d = math.max(d, math.abs(p[j] - x[j])) end
+        if d < bd then bu, bd = i / 400, d end
+    end
+    return bu, bd
+end
+local function mj(x) return x * x * x * (10 - 15 * x + 6 * x * x) end   -- minimum-jerk timing
+local function restTraj(path, u0, u1)
+    local N, peak, prev = 400, 0, path(u0)
+    for i = 1, N do
+        local p = path(u0 + (u1 - u0) * mj(i / N))
+        for j = 1, NJ do peak = math.max(peak, math.abs(p[j] - prev[j]) * N) end
+        prev = p
+    end
+    local n = math.max(2, math.ceil(math.max(1.0, peak / REST_DEG_S) / REST_DT) + 1)
+    local qs = {}
+    for i = 0, n - 1 do qs[#qs + 1] = path(u0 + (u1 - u0) * mj(i / (n - 1))) end
+    return qs, REST_DT
+end
+-- nil if the path is clear, else why (J3 / J5 may pass their single-joint ranges)
+local function foldProblem(path, u0, u1)
+    local a, b = path(u0), path(u1)
+    local travel = 0
+    for j = 1, NJ do travel = math.max(travel, math.abs(b[j] - a[j])) end
+    local n = math.max(40, math.ceil(travel / (kin.nObstacles > 0 and 1 or 2)))
+    local saved = {kin.LIMITS[3], kin.LIMITS[5]}
+    kin.LIMITS[3], kin.LIMITS[5] = {-360, 360}, {-360, 360}
+    -- 0.3 extra between parts that aren't neighbours: the centre-distance test
+    -- alone passed a fold that the exact cube test gave only 0.03 clearance
+    kin.CLEAR = REST_CLEAR
+    local ok, why = pcall(function()
+        for i = 0, n do
+            if i % 20 == 0 then sleep(0) end
+            local w = kin.poseProblem(path(u0 + (u1 - u0) * i / n))
+            if w then return w end
+        end
+    end)
+    kin.LIMITS[3], kin.LIMITS[5] = saved[1], saved[2]
+    kin.CLEAR = 0
+    if not ok then return tostring(why) end
+    return why
+end
+local function goUprightPlanned(q)
+    local legs = cdemo.planHome(q)
+    if not legs then err("No clear way upright from here - move a joint away first (j n deg)") return false end
+    for _, l in ipairs(legs) do
+        local t = {} for j = 1, NJ do t[j] = l[j] end
+        local res = move(t, {checked = true})
+        if not powered or not res or next(res) == nil then return false end
+    end
+    return true
+end
+
+-- toRest: fold into the rest pose (= home); else unfold to upright (all 0)
+local function restMove(toRest)
+    sync(1)
+    local q = {}
+    for j = 1, NJ do
+        if not online[j] or angles[j] == nil then err("J" .. j .. " is offline - not moving") return false end
+        q[j] = angles[j]
+    end
+    local u0, off = restU(q)
+    local path, ua, ub, how
+    if off <= 5 then
+        path, ua, ub, how = restPose, u0, toRest and 1 or 0, "path"
+        if math.abs(ub - ua) < 0.002 and off < 0.5 then say(toRest and "Already resting" or "Already upright") return true end
+        local why = foldProblem(path, ua, ub)
+        if why then err("Refused: the fold would hit something - " .. why) LOG("REST refuse %s", why) return false end
+    elseif not toRest then
+        if folded(q) then err(string.format("Folded but %.0f deg off the rest path - move it by hand (j n deg)", off)) return false end
+        ui.task("Going upright")
+        if goUprightPlanned(q) then good("Upright") return true end
+        return false
+    else
+        -- straight into the fold from here: each of J3/J4/J5 can reach 180 either way round
+        ui.task("Home: finding a clear way into rest...")
+        local cands = {}
+        for _, s3 in ipairs({180, -180}) do for _, s4 in ipairs({180, -180}) do for _, s5 in ipairs({180, -180}) do
+            local R = {q[1] + norm180(-q[1]), 0, s3, s4, s5, q[6] + norm180(-q[6])}
+            local cost = 0
+            for j = 1, NJ do cost = math.max(cost, math.abs(R[j] - q[j])) end
+            cands[#cands + 1] = {R = R, cost = cost}
+        end end end
+        table.sort(cands, function(x, y) return x.cost < y.cost end)
+        for _, c in ipairs(cands) do
+            local p = foldPath(q, c.R)
+            if not foldProblem(p, 0, 1) then path, ua, ub, how = p, 0, 1, "direct" break end
+        end
+        if not path then
+            -- no straight way in: the planned way upright, then the usual fold
+            LOG("REST no direct fold - going upright first")
+            if not goUprightPlanned(q) then return false end
+            sync(1)
+            for j = 1, NJ do q[j] = angles[j] or 0 end
+            u0, off = restU(q)
+            if off > 5 then err("Couldn't get onto the rest path") return false end
+            path, ua, ub, how = restPose, u0, 1, "via upright"
+            local why = foldProblem(path, ua, ub)
+            if why then err("Refused: the fold would hit something - " .. why) return false end
+        end
+    end
+    local qs, dt = restTraj(path, ua, ub)
+    LOG("REST %s %s u %.3f -> %.0f (%.1f deg off) %.1fs", toRest and "fold" or "unfold", how, ua, ub, off, (#qs - 1) * dt)
+    ui.task(toRest and "Folding into rest (home)" or "Unfolding")
+    local results = runTraj(qs, dt, {checked = true, rest = true})
+    if not results or not powered then err(toRest and "Fold didn't finish" or "Unfold didn't finish") return false end
+    if toRest then good("Home: resting, folded with J5 above J2")
+    else good("Unfolded - upright") end
+    return true
+end
+
+-- Tasks that finish back home (upright) then fold into rest. Only when the task
+-- really moved the arm and ended upright: a ride or a stopped dock holds its pose,
+-- a stop / trackerr cuts power - none of those fold.
+local TASK_REST = {demo = 1, points = 1, trace = 1, dance = 1, dock = 1, follow = 1, ferry = 1, touch = 1}
+local function restAfterTask(movesBefore)
+    if not powered or moveCount == movesBefore then return end
+    sync(1)
+    for j = 1, NJ do
+        if not online[j] or angles[j] == nil or math.abs(norm180(angles[j])) > 2 then return end
+    end
+    LOG("REST after task")
+    restMove(true)
+end
 
 -- One command line, from the keyboard or the remote file. Returns "quit" to exit.
 local busy = false   -- only one command runs at a time (keyboard and remote share it)
-local function runCommand(line)
+local function runCommand(line, fromRemote)
         local w = {}
         for s in (line or ""):gmatch("%S+") do w[#w + 1] = s end
         local cmd = w[1]
         local n = tonumber(w[2])
+        local MOVING = {j = 1, jr = 1, pose = 1, test = 1, demo = 1, ident = 1, spin = 1, points = 1, trace = 1,
+            dance = 1, dock = 1, follow = 1, ferry = 1, ride = 1, touch = 1, ring = 1, rep = 1}
+        local movesBefore = moveCount
+        if MOVING[cmd] and folded(angles) then          -- resting: unfold, then do the job
+            say("Coming out of rest first")
+            if not restMove(false) then return end
+        end
         if cmd == nil then
-        elseif cmd == "help" then print(HELP)
+        elseif cmd == "rest" or cmd == "home" then restMove(true)
+        elseif cmd == "unrest" or cmd == "upright" then restMove(false)
+        elseif cmd == "help" then ui.help(w[2] == "all" and HELP_ALL or HELP_MAIN)
+        elseif cmd == "verbose" then ui.verbose = (w[2] ~= "off") say("verbose " .. (ui.verbose and "on: move detail shown" or "off"))
         elseif cmd == "quit" or cmd == "exit" then return "quit"
         elseif cmd == "status" then sync(1.5) printStatus()
         elseif cmd == "power" and w[2] == "on" then powerOn()
-        elseif cmd == "power" and w[2] == "off" then powerOff() print("Master power off")
+        elseif cmd == "power" and w[2] == "off" then powerOff() say("Master power off")
         elseif cmd == "outputs" then
             for _, s in ipairs(redstone.getSides()) do
-                print(string.format(" %-6s out=%-5s  %s", s, tostring(redstone.getOutput(s)),
+                say(string.format(" %-6s out=%-5s  %s", s, tostring(redstone.getOutput(s)),
                     peripheral.getType(s) or "-"))
             end
             for _, r in ipairs(relayNames) do
                 local rp = peripheral.wrap(r)
-                print(string.format(" relay %s top=%s (master clutch)", r, tostring(rp.getOutput("top"))))
+                say(string.format(" relay %s top=%s (master clutch)", r, tostring(rp.getOutput("top"))))
             end
-            print(" master power " .. (powered and "ON (clutch unpowered)" or "off (clutch powered)"))
-        elseif cmd == "j" and n and tonumber(w[3]) then move({[n] = tonumber(w[3])})
+            say(" master power " .. (powered and "ON (clutch unpowered)" or "off (clutch powered)"))
+        elseif cmd == "j" and n and tonumber(w[3]) then
+            ui.task(string.format("Moving J%d to %s deg", n, w[3])) moveReport(move({[n] = tonumber(w[3])}))
         elseif cmd == "jr" and n and tonumber(w[3]) then
             sync(1)
-            if angles[n] then move({[n] = angles[n] + tonumber(w[3])}) else print("J" .. n .. " offline") end
+            if angles[n] then
+                ui.task(string.format("Moving J%d by %s deg", n, w[3])) moveReport(move({[n] = angles[n] + tonumber(w[3])}))
+            else err("J" .. n .. " offline") end
         elseif cmd == "pose" then
             local t = parsePose(w, 2)
-            if t then move(t) else print("usage: pose a1 a2 a3 a4 a5 a6 (_ to skip)") end
-        elseif cmd == "home" then
-            local t = {} for j = 1, NJ do t[j] = 0 end move(t)
+            if t then ui.task("Moving to pose") moveReport(move(t)) else err("usage: pose a1 a2 a3 a4 a5 a6 (_ to skip)") end
         elseif cmd == "test" and n then test(n)
         elseif cmd == "demo" then demo()
         elseif cmd == "ident" then ident(n)
@@ -773,25 +1012,98 @@ local function runCommand(line)
                 local q = {} for j = 1, NJ do q[j] = angles[j] or 0 end
                 q[n] = q[n] + sgn * maxDeg
                 local why = kin.poseProblem(q)
-                if why then print(string.format("spin refused: J%d up to %+.0f deg could be unsafe - %s", n, sgn * maxDeg, why)) return end
+                if why then err(string.format("spin refused: J%d up to %+.0f deg could hit something - %s", n, sgn * maxDeg, why)) return end
             end
             if not powered and not powerOn() then return end
-            if hush and not quiet(n, true) then quiet(n, false) print("Some joints didn't go quiet - not spinning") return end
-            print(string.format("J%d: clutch engaged at %d RSC RPM for %.1fs (up to %.0f deg)%s - watch its drive", n, rpm, secs, maxDeg,
+            if hush and not quiet(n, true) then quiet(n, false) err("Some joints didn't go quiet - not spinning") return end
+            ui.task(string.format("Spin test J%d", n))
+            say(string.format("J%d: clutch engaged at %d RSC RPM for %.1fs (up to %.0f deg)%s - watch its drive", n, rpm, secs, maxDeg,
                 hush and ", every other joint quiet (RSC 0, relay off)" or ""))
             rednet.broadcast({joint = n, secs = secs, rpm = rpm}, P .. "spin")
             local _, m = rednet.receive(P .. "spun", secs + 5)
             if hush then quiet(n, false) end
             if type(m) == "table" then
-                print(string.format("J%d moved %.2f deg; angle every 0.5s: %s", n, m.moved or 0, tostring(m.trace)))
-                if m.relays then print("  while engaged: " .. tostring(m.relays)) end
-            else print("J" .. n .. " didn't report back") powerOff() end
+                say(string.format("J%d moved %.2f deg; angle every 0.5s: %s", n, m.moved or 0, tostring(m.trace)))
+                if m.relays then say("  while engaged: " .. tostring(m.relays), colors.lightGray) end
+            else err("J" .. n .. " didn't report back") powerOff() end
             needSync = true
         elseif cmd == "markers" then cdemo.markers()
-        elseif cmd == "points" then cdemo.points()
+        elseif cmd == "points" then cdemo.points(w[2] == "check")
         elseif cmd == "trace" and (w[2] == "square" or w[2] == "circle") then
-            cdemo.trace(w[2], tonumber(w[3]), tonumber(w[4]))
+            -- trace <shape> [hover] [speed] [check]
+            local nums, check = {}, false
+            for i = 3, #w do if w[i] == "check" then check = true elseif tonumber(w[i]) then nums[#nums + 1] = tonumber(w[i]) end end
+            cdemo.trace(w[2], nums[1], nums[2], check)
         elseif cmd == "dance" then cdemo.dance(n)
+        elseif cmd == "restart" and fromRemote then
+            -- remote only: reload clarm (new model / code) without anyone at the keyboard
+            good("Restarting clarm (remote request)...")
+            LOG("RESTART remote")
+            local h = fs.open("autoclarm", "w") h.write("1") h.close()
+            sleep(0.5)
+            os.reboot()
+        elseif cmd == "obstacles" then
+            -- obstacles [platforms|points|shapes on|off]
+            local g, v = w[2], w[3]
+            if g and markers.enabled[g] ~= nil and (v == "on" or v == "off") then
+                markers.enabled[g] = (v == "on")
+                markers.saveEnabled()
+                local n = setObstacles()
+                cdemo.resign()
+                good(string.format("%s %s - %d obstacle blocks now. Demos replan as needed.", g, v == "on" and "ON" or "OFF", n))
+                if v == "off" then say("(only do this once the blocks are removed: /function clarm:" .. (g == "points" and "points" or g) .. "_clear)") end
+            elseif g then
+                err("obstacles: use  obstacles platforms|points|shapes on|off")
+            end
+            for _, k in ipairs({"platforms", "points", "shapes"}) do
+                say(string.format("  %-10s %s", k, markers.enabled[k] and "on (avoided)" or "OFF (ignored)"),
+                    markers.enabled[k] and colors.white or colors.orange)
+            end
+        elseif cmd == "dock" or cmd == "follow" then
+            -- dock [cube|ship|beacon id] [gap] [nocal] [tow X Y Z [free] [speed S] [nohull]]
+            local gap, o = nil, {}
+            local i = 3
+            while i <= #w do
+                local a = w[i]:lower()
+                if a == "nocal" then o.nocal = true
+                elseif a == "free" or a == "unlock" then o.free = true
+                elseif a == "nohull" then o.nohull = true
+                elseif a == "tow" then o.tow = {w[i + 1], w[i + 2], w[i + 3]} i = i + 3
+                elseif a == "speed" and tonumber(w[i + 1]) then o.speed = tonumber(w[i + 1]) i = i + 1
+                elseif tonumber(a) then gap = tonumber(a)
+                else err("dock: don't know '" .. w[i] .. "'") return end
+                i = i + 1
+            end
+            if o.tow and not (o.tow[1] and o.tow[2] and o.tow[3]) then err("dock ... tow X Y Z  (~ = relative, e.g. tow ~3 ~ ~)") return end
+            cdock.dock(w[2], gap, o)
+        elseif cmd == "ferry" then
+            -- ferry [start station] [speed]
+            local start, speed
+            for i = 2, #w do if tonumber(w[i]) then speed = tonumber(w[i]) else start = w[i]:lower() end end
+            cdemo.ferry(start, speed)
+        elseif cmd == "ride" then
+            -- ride [tip|side|face] [blocks/s], words in any order; no speed = ask
+            local mode, speed = "tip", nil
+            for i = 2, #w do
+                local a = w[i]:lower()
+                if a == "tip" or a == "side" or a == "face" then mode = a
+                elseif tonumber(a) then speed = tonumber(a)
+                else err("ride: don't know '" .. w[i] .. "' - use: ride tip|face [speed]") return end
+            end
+            local lo, hi = cdemo.rideRange(mode)
+            if not speed then
+                if fromRemote then
+                    speed = cdemo.RIDE_SPEED
+                    say(string.format("No speed given - using %.1f blocks/s (range %.1f - %.1f)", speed, lo, hi), colors.lightGray)
+                else
+                    ui.task(string.format("Ride speed? %.1f-%.1f blocks/s (%.1f = gentle)", lo, hi, cdemo.RIDE_SPEED), colors.cyan)
+                    term.setTextColor(colors.cyan) write("speed> ") term.setTextColor(colors.white)
+                    speed = tonumber(read())
+                    term.clearLine() term.setCursorPos(1, 1)
+                    if not speed then warn("Ride cancelled") return end
+                end
+            end
+            cdemo.ride(mode, speed)
         elseif cmd == "touch" and n and tonumber(w[3]) and tonumber(w[4]) then
             cdemo.touch(math.floor(n), math.floor(tonumber(w[3])), math.floor(tonumber(w[4])))
         elseif cmd == "replan" then cdemo.replan()
@@ -801,40 +1113,41 @@ local function runCommand(line)
         elseif cmd == "check" then
             sync(1)
             local t = parsePose(w, 2)
-            if not t then print("usage: check a1 .. a6 (_ = current)")
+            if not t then err("usage: check a1 .. a6 (_ = current)")
             else
                 local q = {} for j = 1, NJ do q[j] = t[j] or angles[j] or 0 end
                 local from = {} for j = 1, NJ do from[j] = angles[j] or 0 end
                 local why = kin.poseProblem(q)
                 local pwhy = kin.pathProblem(from, q)
-                print(why and ("pose UNSAFE: " .. why) or "pose clear")
-                print(pwhy and ("path from here UNSAFE: " .. pwhy) or "path from here clear")
+                if why then err("pose would hit something: " .. why) else good("pose clear") end
+                if pwhy then err("the way there would hit something: " .. pwhy) else good("path from here clear") end
                 local x, y, z = kin.eeWorld(q)
-                print(string.format("EE would be at %.2f %.2f %.2f", x, y, z))
+                say(string.format("End effector would be at %.2f %.2f %.2f", x, y, z))
             end
         elseif cmd == "dyn" then dyn.dyn()
+        elseif cmd == "bodies" then dyn.bodies()
         elseif cmd == "ring" and n then dyn.ring(n, tonumber(w[3]))
         elseif cmd == "limits" then
             for j = 1, NJ do
                 local l = kin.LIMITS[j]
-                print(string.format(" J%d  %s", j, (l[1] <= -180 and l[2] >= 180) and "free" or (l[1] .. " .. " .. l[2])))
+                say(string.format(" J%d  %s", j, (l[1] <= -180 and l[2] >= 180) and "free" or (l[1] .. " .. " .. l[2])))
             end
-            print(" (plus a full-arm voxel collision check on every move)")
+            say(" (plus a full-arm collision check on every move)", colors.lightGray)
         elseif cmd == "rep" and n then
             local t = parsePose(w, 3)
-            if t then repeatability(t, n) else print("usage: rep <reps> a1 .. a6") end
-        elseif cmd == "ramp" and n then rampT = math.max(0.05, n) print(string.format("ramp %.2fs", rampT)) LOG("RAMP %.2f", rampT)
-        elseif cmd == "settle" then settleAfter = (w[2] == "on") print("settle after moves: " .. (settleAfter and "on" or "off"))
-        elseif cmd == "slow" then maxRpm = 1 print("max RPM 1")
-        elseif cmd == "fast" then maxRpm = FAST_RPM print("max RPM " .. FAST_RPM)
+            if t then repeatability(t, n) else err("usage: rep <reps> a1 .. a6") end
+        elseif cmd == "ramp" and n then rampT = math.max(0.05, n) say(string.format("Speed ramps %.2fs", rampT)) LOG("RAMP %.2f", rampT)
+        elseif cmd == "settle" then settleAfter = (w[2] == "on") say("Settle after moves: " .. (settleAfter and "on" or "off"))
+        elseif cmd == "slow" then maxRpm = 1 say("Max RPM 1")
+        elseif cmd == "fast" then maxRpm = FAST_RPM say("Max RPM " .. FAST_RPM)
         elseif cmd == "speed" and n then
             maxRpm = math.max(1, math.min(prof.RSC_MAX, math.floor(n)))
-            print("max RPM " .. maxRpm .. (n > prof.RSC_MAX and (" (RSC limit is " .. prof.RSC_MAX .. ")") or "") .. " - each joint also caps at its bearing limit")
+            say("Max RPM " .. maxRpm .. (n > prof.RSC_MAX and (" (RSC limit is " .. prof.RSC_MAX .. ")") or "") .. " - each joint also caps at its bearing limit")
         elseif cmd == "stop" then
-            powerOff() rednet.broadcast({}, P .. "stop") print("STOP: master power off, clutches released")
+            powerOff() rednet.broadcast({}, P .. "stop") warn("STOPPED - master power off, clutches released")
         elseif cmd == "recal" then
             rednet.broadcast({joint = n}, P .. "recal")
-            print("Drive direction forgotten for" .. (n and (" J" .. n) or " all joints") ..
+            say("Drive direction forgotten for" .. (n and (" J" .. n) or " all joints") ..
                 "; the next move of each relearns it at 1 RPM")
             sleep(0.5) sync(1.5) printStatus()
         elseif cmd == "reboot" then
@@ -842,32 +1155,39 @@ local function runCommand(line)
             -- engage that joint's clutch, so the arm loses power first.
             powerOff()
             rednet.broadcast({joint = n}, P .. "reboot")
-            print("Master power off; reboot sent") sleep(3) sync(3) printStatus()
-        else print("unknown / bad arguments - 'help'") end
+            ui.task("Rebooting the joints") sleep(3) sync(3) printStatus()
+        else err("Unknown command or arguments - type help") end
+        if TASK_REST[cmd] then restAfterTask(movesBefore) end
 end
 
 local function repl()
-    term.clear() term.setCursorPos(1, 1)
-    print("clarm - clutch prototype arm (cl6). 'help' for commands.")
+    term.redirect(ui.init())          -- from here, term = the prompt line
+    ui.task("Checking the joints...")
     sync(2)
-    printStatus()
     powerOn()   -- auto: stays on between tests; faults still cut it instantly
     local unknown = {}
     for j = 1, NJ do if online[j] and info[j].needIdent then unknown[#unknown + 1] = j end end
     if #unknown > 0 and powered then
-        print("Clutch relay not known yet on J" .. table.concat(unknown, ", J") .. " - identifying by movement")
+        warn("Clutch relay not known yet on J" .. table.concat(unknown, ", J") .. " - identifying by movement")
         for _, j in ipairs(unknown) do if not ident(j) then break end end
     end
+    ui.help(HELP_MAIN)
+    ui.idle()
     local history = {}
     while true do
-        write(powered and "clarm[ON]> " or "clarm> ")
+        term.setCursorPos(1, 1) term.clearLine()
+        term.setTextColor(powered and colors.lime or colors.orange) write("> ")
+        term.setTextColor(colors.white)
         local line = read(nil, history)
         if line and line ~= "" then table.insert(history, line) LOG("CMD %s", line) end
         while busy do sleep(0.1) end
         busy = true
+        local cmd = (line or ""):match("^%s*(%S+)")
+        if cmd and cmd ~= "help" then ui.clear() ui.task(line) end
         local ok2, r = pcall(runCommand, line)
         busy = false
         if not ok2 then error(r, 0) end      -- keep Ctrl+T / crash behaviour (power cut below)
+        if cmd ~= "help" then ui.idle() end
         if r == "quit" then return end
     end
 end
@@ -887,18 +1207,21 @@ local function remoteWatch()
             fs.delete(REMOTE_FILE)
             for line in text:gmatch("[^\r\n]+") do
                 if line:match("%S") then
-                    print("[remote] " .. line)
                     LOG("RCMD %s", line)
                     busy = true
-                    local ok2, r = pcall(runCommand, line)
+                    local cmd = line:match("^%s*(%S+)")
+                    if cmd ~= "help" then ui.clear() ui.task("(remote) " .. line) end
+                    local ok2, r = pcall(runCommand, line, true)
                     busy = false
                     if not ok2 then
                         powerOff()
-                        print("[remote] error: " .. tostring(r) .. " - master power off")
+                        err("Remote command failed: " .. tostring(r) .. " - master power off")
                         LOG("RERR %s", tostring(r))
+                        ui.idle()
                         break
                     end
-                    if r == "quit" then print("[remote] quit ignored (type it here instead)") end
+                    if r == "quit" then warn("(remote quit ignored - type it here instead)") end
+                    if cmd ~= "help" then ui.idle() end
                 end
             end
             LOG("RDONE")
@@ -917,18 +1240,19 @@ local function leakWatch()
             powerOff()
             rednet.broadcast({}, P .. "stop")
             if m.lost then
-                print(string.format("\n!! J%s BEARING LOST (popped off / disassembled) at %.2f deg.%s",
-                    tostring(m.joint), tonumber(m.angle) or 0, wasOn and " Master power OFF." or ""))
+                err(string.format("J%s's bearing came off (popped / disassembled) at %.2f deg.%s",
+                    tostring(m.joint), tonumber(m.angle) or 0, wasOn and " Master power off." or ""))
             else
-                print(string.format("\n!! J%s moved %.2f deg while held - its clutch is NOT getting redstone.%s",
-                    tostring(m.joint), tonumber(m.drift) or 0, wasOn and " Master power OFF." or ""))
+                err(string.format("J%s moved %.2f deg while held - its clutch isn't getting redstone.%s",
+                    tostring(m.joint), tonumber(m.drift) or 0, wasOn and " Master power off." or ""))
             end
         end
     end
 end
 
-local ok, err = pcall(parallel.waitForAny, repl, leakWatch, remoteWatch)
+local ok, fatal = pcall(parallel.waitForAny, repl, leakWatch, remoteWatch, ui.ticker)
 powerOff()
-print("Master power OFF")
-if not ok then LOG("FATAL %s", tostring(err)) error(err, 0) end
+ui.shutdown()
+_G.print("clarm stopped - master power OFF")
+if not ok then LOG("FATAL %s", tostring(fatal)) error(fatal, 0) end
 LOG("EXIT clarm")

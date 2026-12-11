@@ -129,6 +129,11 @@ function buildSweep()
   end
   local d = planDance(32)
   if d then sweepPath(HOME, d.qs[1], SWEPT) sweepChain(d.qs, SWEPT) end
+  -- the rides, with the rider standing on the face
+  for _, mode in ipairs({"tip", "side"}) do
+    local r = cd.planRidePath(mode)
+    if r then cd.withRider(mode, function() sweepPath(HOME, r.poses[1], SWEPT) sweepChain(r.poses, SWEPT) end) end
+  end
   local AMP = {45, 20, 30, 45, 30, 90}
   for j = 1, 6 do for _, sgn in ipairs({1, -1}) do
     local q = {0, 0, 0, 0, 0, 0} q[j] = sgn * AMP[j] sweepPath(HOME, q, SWEPT)

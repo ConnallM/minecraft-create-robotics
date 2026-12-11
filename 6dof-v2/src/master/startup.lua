@@ -27,3 +27,9 @@ else
     print("Master power is OFF. No ender modem - could not reboot the joints!")
 end
 print("Run: clarm")
+
+-- `restart` sent over the remote file: start clarm again by itself
+if fs.exists("autoclarm") then
+    fs.delete("autoclarm")
+    shell.run("clarm")
+end

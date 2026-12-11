@@ -349,7 +349,22 @@ function M.ring(j, deg)
     end
     ctx.print("returning...")
     ctx.move({[j] = start})
+    return {freq = a.freq, zeta = a.zeta, err = a.err, overshoot = a.overshoot, settle = a.settle, deg = deg, shake = shake}
 end
 
 M._test = {physAngle = physAngle, analyse = analyse, series = series}   -- for offline tests
+-- `bodies`: log every body's raw telemetry (pose, mass, COM, inertia) - no motion.
+function M.bodies()
+    local snaps = probeAll(2)
+    for b = 1, 6 do
+        local s = snaps[b]
+        if s then
+            ctx.LOG("BODY %d %s", b, textutils.serialize(s, {compact = true}))
+            ctx.print(string.format("body %d mass %.0f pos %.3f %.3f %.3f", b, s.mass or 0, s.pos[1], s.pos[2], s.pos[3]))
+        else
+            ctx.print("body " .. b .. ": no telemetry")
+        end
+    end
+end
+
 return M

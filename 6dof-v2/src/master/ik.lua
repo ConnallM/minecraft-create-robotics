@@ -80,6 +80,31 @@ function M.alignRoll(q, near)
     return a + 90 * k
 end
 
+-- J6 roll that turns a given face of the tool cube (normal `faceBody`, in the
+-- EE body frame, across the tool axis) toward world direction `want` (e.g.
+-- straight up), nearest to `near` degrees. A single face has no 90 deg
+-- symmetry, so only whole turns are interchangeable.
+function M.rollFaceTo(q, faceBody, want, near)
+    near = near or 0
+    local T = kin.transforms({q[1], q[2], q[3], q[4], q[5], 0})
+    local R = T[6].R
+    local d = mv(R, M.TOOL_D)
+    local u = mv(R, faceBody)
+    local k = dot(want, d)
+    local w = {want[1] - k * d[1], want[2] - k * d[2], want[3] - k * d[3]}
+    local l = math.sqrt(dot(w, w))
+    if l < 1e-6 then return near end                   -- want is along the tool axis: roll doesn't matter
+    w = {w[1] / l, w[2] / l, w[3] / l}
+    local a = math.deg(math.atan2(dot(cross(u, w), d), dot(u, w)))
+    return a + 360 * math.floor((near - a) / 360 + 0.5)
+end
+
+-- World direction a body-frame vector points in at pose q.
+function M.faceWorld(q, faceBody)
+    local T = kin.transforms(q)
+    return mv(T[6].R, faceBody)
+end
+
 -- Tip in world coordinates.
 function M.tipWorld(q) local tip, d = M.tool(q) return M.toWorld(tip), d end
 

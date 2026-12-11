@@ -42,6 +42,15 @@ for e in root["entities"]:
     f, t = n["From"], n["To"]
     boxes.append(((px + f[0], py + f[1], pz + f[2]), (px + t[0], py + t[1], pz + t[2])))
 
+# --glue x0 y0 z0 x1 y1 z1 (schematic coords, repeatable): extra glue boxes, e.g.
+# glue added in game after the schematic was saved
+_a = sys.argv
+for _i, _v in enumerate(_a):
+    if _v == "--glue":
+        _g = [float(x) for x in _a[_i + 1:_i + 7]]
+        boxes.append(((_g[0], _g[1], _g[2]), (_g[3], _g[4], _g[5])))
+        print("extra glue box", _g)
+
 def in_box(p, bx):
     (x0, y0, z0), (x1, y1, z1) = bx
     c = (p[0] + .5, p[1] + .5, p[2] + .5)
@@ -71,11 +80,21 @@ for p, f in bearings:
     front = (p[0] + f[0], p[1] + f[1], p[2] + f[2])
     bear_body[p] = group_of(front)
 
+# The body a bearing is MOUNTED on: its glue group - unless that is the same
+# group as its front (the glue runs over the bearing into the part it turns):
+# then it sits on whatever is below, the base for J1.
+def mount_of(p):
+    g = group_of(p)
+    if g is not None and g == bear_body.get(p):
+        print("note: bearing %s is inside its own rotating part's glue - treating it as on the part below" % (p,))
+        return None
+    return g
+
 # order bearings into a chain base -> tip
 chain = []
 cur_body = None
 while True:
-    nxt = [(p, f) for p, f in bearings if group_of(p) == cur_body and (p, f) not in chain]
+    nxt = [(p, f) for p, f in bearings if mount_of(p) == cur_body and (p, f) not in chain]
     if not nxt: break
     chain.append(nxt[0]); cur_body = bear_body[nxt[0][0]]
 assert len(chain) == 6, chain
@@ -296,6 +315,9 @@ with open(sys.argv[2], "w") as fo:
     d6 = chain[-1][1]
     beyond = (ee[0] + d6[0], ee[1] + d6[1], ee[2] + d6[2])
     tip = 0.5 + (MODEM_T if beyond in block_shift and block_body.get(beyond) == 6 else 0)
+    # a docking connector on the end: the working tip is ITS outer face, a whole block further
+    if block_body.get(beyond) == 6 and any(p == beyond and n == "docking_connector" for p, n, pr, nb in blocks):
+        tip = 1.5
     fo.write("  tool = {c = {%.1f, %.1f, %.1f}, d = {%d, %d, %d}, tip = %.4f},\n" % (ee[0]+.5, ee[1]+.5, ee[2]+.5, *d6, tip))
     if WORLD: fo.write("  base_w = {%d, %d, %d},\n" % tuple(int(v) for v in WORLD))
     fo.write("}\n")

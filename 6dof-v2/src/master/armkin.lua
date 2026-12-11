@@ -20,10 +20,12 @@ local model = dofile("armmodel.lua")
 M.model = model
 
 M.COLLIDE   = 1.0
+M.CLEAR     = 0         -- extra centre distance between parts that are not neighbours (set for the rest fold)
 M.FLOOR_Y   = 0.5       -- schematic y of the lowest base layer's block centres
 M.MARGIN    = 8         -- degrees taken off the model's free range
 M.PATH_STEP = 5         -- degrees between path samples
 M.PATH_STEP_OB = 1      -- finer when there are obstacles (1 deg = 0.35 blocks at full reach)
+M.ESCAPE_DEG = 10      -- deg of motion allowed to ease out of a contact the arm starts in (pathProblem)
 M.OB_MARGIN = 0.1       -- blocks of air required between the arm and an obstacle block
 
 -- World obstacles (test markers, nearby builds): schematic-frame block cells.
@@ -188,8 +190,12 @@ function M.poseProblem(q)
                         local o = pts[j]
                         if o[4] ~= p[4] and not contact[i * 1000 + j] then
                             local ddx, ddy, ddz = p[1] - o[1], p[2] - o[2], p[3] - o[3]
-                            local lim = c2 * ((p[5] + o[5]) / 2) ^ 2   -- thin parts (cables, shafts) pass closer
-                            if ddx*ddx + ddy*ddy + ddz*ddz < lim then
+                            local r = M.COLLIDE * (p[5] + o[5]) / 2      -- thin parts (cables, shafts) pass closer
+                            if M.CLEAR > 0 and math.abs(p[4] - o[4]) > 1 then r = r + M.CLEAR end
+                            local lim = r * r
+                            -- (minus a hair: blocks exactly face to face at 90/180 deg poses must not
+                            -- count as hitting because cos(90) rounds to 6e-17)
+                            if ddx*ddx + ddy*ddy + ddz*ddz < lim - 1e-6 then
                                 local function name(b) return b == 0 and "base" or ("J" .. b .. "'s part") end
                                 return string.format("%s hits %s", name(p[4]), name(o[4]))
                             end
@@ -217,12 +223,22 @@ function M.pathProblem(a, b)
         maxD = math.max(maxD, math.abs(d[i]))
     end
     local n = math.max(1, math.ceil(maxD / (M.nObstacles > 0 and M.PATH_STEP_OB or M.PATH_STEP)))
+    -- The arm can end up inside the safety margin of something (a docked ship
+    -- pulling it, a nudge). It IS there, so moving away must be allowed: the
+    -- same contact it starts with is tolerated while easing out of it, for the
+    -- first ESCAPE_DEG of motion. Anything else is refused as usual.
+    local startWhy = M.poseProblem(a)
+    local escaping = startWhy ~= nil
     for k = 1, n do
         if M.yield and k % 10 == 0 then M.yield() end   -- CC: fine-grained checks take a while
         local q = {}
         for i = 1, #model.joints do q[i] = (a[i] or 0) + d[i] * k / n end
         local why = M.poseProblem(q)
-        if why then return why, q end
+        if why then
+            if not (escaping and why == startWhy and maxD * k / n <= M.ESCAPE_DEG) then return why, q end
+        else
+            escaping = false
+        end
     end
     return nil
 end

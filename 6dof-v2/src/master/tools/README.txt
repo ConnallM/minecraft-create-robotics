@@ -11,3 +11,15 @@ Demo markers (points / trace / dance):
   3. `replan` in clarm (saved plans in plans/ were made for the old markers)
 worldobs.lua lists the builds next to the arm (from the region file, 2026-11-30);
 the collision check keeps the arm out of them. Regenerate it if you build nearby.
+
+Ferry stations:
+  py -I tools/stations.py      picks the coloured platforms and checks every trip between
+  them (station poses all on one arm configuration, as the ferry plans them); writes
+  M.stations into markers.lua. Then run markers.py, /reload, /function clarm:platforms,
+  and `replan` in clarm.
+
+Testing without the game:
+  py -I tools/sim/docksim.py . "<command>" [SCEN=ship|circle] [QUIT_AT=s] [FERRY_GO=yellow@100,blue@160] [SAVE_PLANS=1]
+      runs clarm with simulated joints and docking beacons.
+  py -I tools/checkall.py      runs every program in the simulator, PASS/FAIL each.
+      Run it after any change to the arm model, the markers or the code.

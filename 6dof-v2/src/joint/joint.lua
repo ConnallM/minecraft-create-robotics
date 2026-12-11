@@ -453,7 +453,9 @@ end
 -- unwrapped, so free joints can turn more than a full revolution.
 -- Simulated with the measured lag and 1:4 gearing: ~0.05-0.1 deg RMS tracking.
 local TRAJ_KP      = 4                                  -- 1/s
-local TRAJ_LAG     = 3 * POLL   -- s before a speed change shows in the bearing (measured in a dance recording, 2026-11-30)
+local TRAJ_LAG     = 1 * POLL   -- s before a speed change shows in the bearing: fitted from J2/J3/J5/J6
+                                -- recordings with the current loop (25-50 ms). 3 ticks over-led and the
+                                -- dance/fast rides overshot past the 4 deg limit.
 -- Feed-forward look-ahead = RSC lag + half this joint's own loop time (measured
 -- while running: each pass reads the bearing and may set the RSC, and those
 -- calls can take a game tick each). A fixed look-ahead tuned for a 1-tick loop
@@ -562,6 +564,85 @@ local function executeTraj(m)
         _, why = rotateTo(target, 0, prof.capRsc(MY_JOINT))
     end
     return why, act, maxErr, rms, trackMiss
+end
+
+-- ---------- streaming (docking: follow a moving target) ----------
+-- The master broadcasts one setpoint for all joints ~10 times a second:
+--   cl6_sp {ts = epoch ms, q = {six angles}, v = {six deg/s}}
+-- and each joint servos to q + v * (now - ts) with the trajectory control law,
+-- clutch engaged throughout. No setpoint for STREAM_STALE s: hold the last
+-- one. None for STREAM_DEAD s, cl6_stream {on = false} or cl6_stop: leave.
+local STREAM_MAX_ERR = 8      -- deg off the setpoint = abort (the master powers off)
+local STREAM_STALE   = 0.5
+local STREAM_DEAD    = 15     -- generous: the master may be busy finding a first dock pose
+
+local function streamFollow()
+    if not signKnown then return "nosign", 0 end
+    local a0 = readAngle()
+    local cont, last = a0, a0                                  -- unwrapped actual angle
+    local now0 = os.epoch("utc")
+    local sp = {q = a0, v = 0, ts = now0, rx = now0}           -- unwrapped setpoint
+    local dps = 6 * prof.gear(MY_JOINT)
+    local cap = prof.capRsc(MY_JOINT)
+    local why, maxErr, n = "ok", 0, 0
+    rsc.setTargetSpeed(0)
+    local rpmNow = 0
+    engage()
+    LOG("STREAM start ang=%.2f", a0)
+    parallel.waitForAny(
+        function()
+            local period, lastT = POLL, nil
+            while true do
+                local t = os.epoch("utc")
+                if lastT then period = period * 0.8 + (t - lastT) / 1000 * 0.2 end
+                lastT = t
+                local a = readAngle()
+                if bearingLost then why = "bearing_lost" return end
+                cont = cont + shortestDelta(last, a)
+                last = a
+                local quiet = (t - sp.rx) / 1000
+                if quiet > STREAM_DEAD then why = "nosetpoint" return end
+                local v = quiet > STREAM_STALE and 0 or sp.v
+                local age = math.max(0, math.min((t - sp.ts) / 1000, STREAM_STALE))
+                local qd = sp.q + sp.v * age
+                local err = qd - cont
+                if math.abs(err) > maxErr then maxErr = math.abs(err) end
+                if math.abs(err) > STREAM_MAX_ERR then why = "trackerr" return end
+                local rpm = math.floor((v + TRAJ_KP * err) / dps + 0.5)
+                if rpm > cap then rpm = cap elseif rpm < -cap then rpm = -cap end
+                if rpm ~= rpmNow then
+                    rsc.setTargetSpeed(rpm * DRIVE_SIGN)
+                    rpmNow = rpm
+                end
+                n = n + 1
+                -- actual angle + tracking error for the master's docking data, ~5x a second
+                if n % 4 == 0 then
+                    rednet.broadcast({joint = MY_JOINT, a = a, err = err, rpm = rpm, t = t}, P .. "sang")
+                end
+                sleep(POLL)
+            end
+        end,
+        function()
+            while true do
+                local _, m, p = rednet.receive()
+                if p == P .. "sp" and type(m) == "table" and type(m.q) == "table" and m.q[MY_JOINT] then
+                    local qn = m.q[MY_JOINT]
+                    sp = {q = sp.q + shortestDelta(sp.q, qn), v = type(m.v) == "table" and tonumber(m.v[MY_JOINT]) or 0,
+                          ts = tonumber(m.ts) or os.epoch("utc"), rx = os.epoch("utc")}
+                elseif p == P .. "stream" and type(m) == "table" and not m.on then
+                    why = "ended" return
+                elseif p == P .. "stop" then
+                    why = "stopped" return
+                elseif p == P .. "sync" then
+                    announceReady()
+                end
+            end
+        end)
+    rsc.setTargetSpeed(0)
+    sleep(POLL * 2)
+    release()
+    LOG("STREAM end why=%s max_err=%.2f passes=%d ang=%.2f", why, maxErr, n, readAngle())
+    return why, maxErr
 end
 
 -- ---------- ident: find the clutch relay by moving ----------
@@ -735,12 +816,23 @@ local function main()
             LOG("IDENT result=%s clutch=%s", tostring(res), tostring(clutch))
             rednet.broadcast({joint = MY_JOINT, result = res, clutch = clutch, report = report, desc = clutchDesc}, P .. "identd")
             announceReady()
+        elseif (needIdent or noRelay) and proto == P .. "stream" and type(msg) == "table" and msg.on then
+            LOG("REFUSE stream: %s", noRelay and "no relay found" or "clutch relay not identified")
+            rednet.broadcast({joint = MY_JOINT, angle = readAngle(), why = "noident", max_err = 0}, P .. "sdone")
         elseif (needIdent or noRelay) and (proto == P .. "arm" or proto == P .. "traj") and type(msg) == "table" and msg.joint == MY_JOINT then
             LOG("REFUSE move: %s", noRelay and "no relay found" or "clutch relay not identified")
             local a = readAngle()
             local target = proto == P .. "arm" and msg.angle or (type(msg.q) == "table" and msg.q[#msg.q]) or a
             rednet.broadcast({joint = MY_JOINT, angle = a, target = target, miss = shortestDelta(a, target), why = "noident"},
                 proto == P .. "arm" and P .. "done" or P .. "tdone")
+        elseif proto == P .. "stream" and type(msg) == "table" and msg.on then
+            local ok, why, maxErr = pcall(streamFollow)
+            release()
+            if not ok then print("ERROR: " .. tostring(why)) LOG("ERR %s", tostring(why)) why, maxErr = "error", 0 end
+            local a = readAngle()
+            status(a, "idle")
+            idleRef = a
+            rednet.broadcast({joint = MY_JOINT, angle = a, why = why, max_err = maxErr}, P .. "sdone")
         elseif proto == P .. "traj" and type(msg) == "table" and msg.joint == MY_JOINT and type(msg.q) == "table" then
             LOG("TRAJ rx n=%d dt=%s start_in=%dms", #msg.q, tostring(msg.dt), (tonumber(msg.t0) or 0) - os.epoch("utc"))
             local ok, why, act, maxErr, rms, trackMiss = pcall(executeTraj, msg)
