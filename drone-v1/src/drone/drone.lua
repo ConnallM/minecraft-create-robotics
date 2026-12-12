@@ -135,7 +135,7 @@ local function parse(line)
     elseif c.cmd == "hold" or c.cmd == "hover" then c.x, c.y, c.z = n(2), n(3), n(4)
     elseif c.cmd == "setdock" then c.x, c.y, c.z, c.belly = n(2), n(3), n(4), n(5)
     elseif c.cmd == "learn" then c.on = w[2] ~= "off"
-    elseif c.cmd == "bench" then c.what = w[2]
+    elseif c.cmd == "bench" or c.cmd == "balance" then c.what = w[2]
     end
     return c
 end
@@ -147,6 +147,32 @@ local function runCommand(c, from)
     if cmd == "ping" then return true, "pong" end
     if cmd == "status" then return true, string.format("%s %s", N.mode, N.status) end
     if cmd == "learn" then D.learn = c.on return true, "learning " .. (c.on and "on" or "off") end
+    if cmd == "balance" then
+        -- the real centre of mass (from GPS fixes while still) against the targets from the
+        -- flight sim: x at the lifting sails' centroid (to 0.15 behind it), y on the prop axles
+        local m = D.model
+        local cm = E.anchorN > 0 and E.comModel
+        if not cm then return false, "no GPS fix yet (needs GPS in range and the drone still)" end
+        local sx, n = 0, 0
+        for _, sl in ipairs(m.sails or {}) do if sl.kind == "wind" and sl.body == "wing" then sx, n = sx + sl.pos[1], n + 1 end end
+        local cx = n > 0 and sx / n or 0
+        local py = 0
+        for _, pr in ipairs(m.props or {}) do py = py + pr.hub[2] / #m.props end
+        local dx, dy = cm[1] - cx, cm[2] - py
+        local okx, oky = dx <= 0.05 and dx >= -0.25, math.abs(dy) <= 0.1
+        ev("BALANCE", "COM %.2f %.2f %.2f (model %.2f %.2f) from %d fixes; sail centroid x %.2f, prop axles y %.2f",
+            cm[1], cm[2], cm[3], m.com[1], m.com[2], E.anchorN, cx, py)
+        if c.what == "save" then
+            D.cfg.comModel = {cm[1], cm[2], cm[3]}
+            saveCfg()
+            A.build(m, D.cfg.comModel, A.mass, m.inertia, D.cfg.elevons)
+            return true, "measured COM saved and in use"
+        end
+        return okx and oky, string.format("x %+.2f vs %.2f: %s | y %+.2f vs %.2f: %s%s", cm[1], cx,
+            okx and "ok" or (dx > 0 and string.format("move %.2f aft", dx) or string.format("move %.2f forward", -dx - 0.25)),
+            cm[2], py, oky and "ok" or string.format("move %.2f %s", math.abs(dy), dy < 0 and "up" or "down"),
+            "  (balance save = use it)")
+    end
     if cmd == "save" then saveCfg() return true, "saved" end
     if cmd == "quit" then
         if N.mode ~= "DOCKED" and N.mode ~= "KILL" then return false, "not while flying (kill first)" end

@@ -5,7 +5,7 @@ local C = require("ctl")
 local E = require("est")
 local FS = require("flightsim")
 local SID = require("sysid")
-local model = dofile(SRCDIR .. "model.lua")
+local model = dofile(os.getenv and os.getenv("MODEL") or (SRCDIR .. "model.lua"))   -- MODEL=<file> tests another airframe
 if os.getenv and os.getenv("COMY") then model.com[2] = tonumber(os.getenv("COMY")) end
 if os.getenv and os.getenv("COMX") then model.com[1] = tonumber(os.getenv("COMX")) end
 

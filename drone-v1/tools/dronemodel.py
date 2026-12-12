@@ -212,21 +212,52 @@ def main():
             W.append(f"docking connector {c}: nothing that can power it (relay/computer) touches it: {near}")
         if any("optical_sensor" in n for n in near):
             W.append(f"docking connector {c}: an optical sensor touches it - its redstone output can extend the connector")
-    # balance (from the flight sim, tools/sim/ctltest.lua with COMX/COMY): the COM must sit
-    # at the lifting sails' chord station (+-0.15) and on the prop thrust line (+-0.1),
-    # or pitch authority runs out in a hover and the cruise turns diverge
+    # balance (from the flight sim, tools/sim/ctltest.lua with MODEL/COMX/COMY): the COM must
+    # sit at the lifting sails' chord station or up to ~0.2 behind it (v3: -1.92 and -2.1 pass,
+    # -1.75 fails the cruise turn) and on the prop thrust line (+-0.1), or pitch authority runs
+    # out in a hover and the cruise turns diverge. Block masses here are guesses (unknown
+    # blocks = 1.0, e.g. CC cables): the drone's `balance` command measures the real COM.
     if lift and props:
         cx = sum(s["pos"][0] for s in wing if s["kind"] == "wind") / lift
         py = sum(p["hub"][1] for p in props) / len(props)
         dx, dy = comRel[0] - cx, comRel[1] - py
         print(f"balance: COM x {comRel[0]:+.2f} vs lifting-sail centroid {cx:+.2f} ({dx:+.2f}); "
               f"COM y {comRel[1]:+.2f} vs prop axles {py:+.2f} ({dy:+.2f})")
-        if abs(dx) > 0.15:
+        if dx > 0.05 or dx < -0.25:
             W.append(f"COM is {abs(dx):.2f} blocks {'ahead of' if dx > 0 else 'behind'} the lifting sails' centroid "
-                     f"(x {cx:+.2f}); move weight {'aft' if dx > 0 else 'forward'} (sim: all scenarios pass within +-0.15)")
+                     f"(x {cx:+.2f}); move weight {'aft' if dx > 0 else 'forward'} (sim: pass from 0 to 0.2 behind it)")
         if abs(dy) > 0.1:
             W.append(f"COM is {abs(dy):.2f} blocks {'above' if dy > 0 else 'below'} the prop thrust line "
                      f"(y {py:+.2f}); thrust then pitches the drone and uses up the gyro tilt (need +-0.1)")
+    # wiring: which peripherals the computer can reach (touching it, or touching a wired
+    # modem block with its peripheral switched on that is cabled back to the computer)
+    PER = ("creative_motor", "gyroscopic_propeller_bearing", "torsion_spring", "mechanical_bearing", "swivel_bearing",
+           "optical_sensor", "docking_connector", "redstone_relay", "wireless_modem", "ender_modem", "engine",
+           "rotation_speed_controller")
+    def isnet(p): return p in blocks and blocks[p][0].split(":")[1] in ("cable", "wired_modem_full")
+    def back(d): return [k for k, v in DIRS.items() if v == tuple(-x for x in d)][0]
+    def links(p):
+        n, pr = blocks[p]
+        for dn, d in DIRS.items():
+            q = add(p, d)
+            if not isnet(q): continue
+            if n.endswith(":cable") and pr.get(dn) != "true": continue
+            if blocks[q][0].endswith(":cable") and blocks[q][1].get(back(d)) != "true": continue
+            yield q
+    net = {add(C, d) for d in DIRS.values() if isnet(add(C, d))}
+    stack = list(net)
+    while stack:
+        for q in links(stack.pop()):
+            if q not in net: net.add(q); stack.append(q)
+    reach = {add(C, d) for d in DIRS.values() if add(C, d) in blocks}
+    for p in net:
+        if blocks[p][0].endswith("wired_modem_full") and blocks[p][1].get("peripheral") == "true":
+            reach |= {add(p, d) for d in DIRS.values() if add(p, d) in blocks}
+    unwired = sorted((blocks[p][0].split(":")[1], rel(p)) for p in blocks if any(k in blocks[p][0] for k in PER) and p not in reach)
+    for n, p in unwired:
+        W.append(f"not wired to the computer: {n} at {p} (needs a wired modem block touching it, peripheral on, cabled back)")
+    loose = [rel(p) for p in blocks if isnet(p) and p not in net]
+    if loose: W.append(f"cable/modem blocks not connected to the computer's network: {loose}")
     for w in W: print("WARNING:", w)
 
     # --- write model.lua

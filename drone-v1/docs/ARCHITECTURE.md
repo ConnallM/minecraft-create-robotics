@@ -533,6 +533,32 @@ clutches and relays, one docking connector. To fix before flying:
 5. No fins (yaw stability in cruise), no tail sensor, no gimbal: optional; the
    controller flies without them in the sim.
 
+### 11.1b Second pass (`flying_wing_v3.nbt`, 2026-12-12; v2 = same minus wiring)
+
+Bigger wing (52 sails, span 29), mass ~90.5, **advanced wireless modem on top of
+the computer**, elevons now 6 sails each on Create **mechanical bearings** (Sable
+treats a bearing contraption as a `KinematicContraption` with its own lift
+providers, so the sails should still make force; confirm in the bench test).
+`src/drone/model.lua` is now generated from v3. Sim (`MODEL`, `COMX`, `COMY`):
+
+| COM (x, y) | result |
+|---|---|
+| as built (−1.55, −0.22) | 4/9: hover translate diverges, heading, cruise, turn fail |
+| (−1.55, 0) | cruise and turn fail |
+| (−1.75, 0) | cruise turn fails |
+| **(−1.92, 0)** = sail centroid | **9/9** |
+| (−2.10, 0) | 9/9 (best margins) |
+| (−1.92, −0.22) | heading turn fails (belly 19° off) |
+| 10 outer trailing sails (x −3) moved to the leading edge (x 0), y 0 | 8/9 (hover kick recovery marginal) |
+
+So the target is **COM x from the sail centroid to 0.2 behind it, y on the prop
+axles**. Still open on v3: elevon sails face forward; the connector has no
+power and an optical sensor touches it; the wingtip optical sensors and both
+elevon bearings aren't on the wired network (dronemodel.py now checks wiring).
+The masses are estimates (22 cables + 9 wired modems = 31 of the 90.5, counted
+as 1.0 each; Sable has no entry for them), so measure the real COM in game with
+the drone's `balance` command (GPS fixes while still; `balance save` uses it).
+
 ### 11.2 Software (src/drone, src/station, 6dof-v2/src/master)
 
 - **Drone** (`drone.lua` main): `hw` (peripherals), `est` (pose → state),
@@ -568,7 +594,7 @@ arm keeps holding until the next launch.
 
 | test | command (from drone-v1/tools/sim) | result |
 |---|---|---|
-| controller scenarios (hover, kick, translate, yaw, cruise, turn, wrong model + learning) | `COMX=-1.6 COMY=0 py -I runlua.py ctltest.lua all` | all pass with the COM moved; most fail as built |
+| controller scenarios (hover, kick, translate, yaw, cruise, turn, wrong model + learning) | `COMX=-1.92 COMY=0 py -I runlua.py ctltest.lua all` (v3; `MODEL=<file>` for another airframe) | all pass with the COM moved; 4/9 as built |
 | station launch / goto / recover / replay against scripted drone + arm | `py -I runlua.py stationtest.lua [show]` | all pass |
 | arm kept dock + station release | `py -I tools/sim/docksim.py . "dock ship nocal keep" SCEN=ship REPORT=1 REPORT_DELAY=0.5 RELEASE_AT=25` (6dof-v2/src/master) | latched, held, released, backed out |
 | arm regression | `py -I tools/checkall.py` (6dof-v2/src/master) | 10/16, the same 6 failures as before these changes |
@@ -577,7 +603,7 @@ arm keeps holding until the next launch.
 
 1. Fix 11.1 items 1–4. Re-export the schematic; `py -I tools/dronemodel.py
    flying_wing.nbt src/drone/model.lua`; balance line must show both offsets in
-   range.
+   range and no "not wired" warnings. Then check the real COM with `balance`.
 2. `tools/deploy.py` (drone, station); on the drone run `setup` (pairs props,
    elevons, springs, sensors, connector), then `drone`.
 3. On the arm, hold the drone with `dock drone keep`. On the drone, `setdock`.
