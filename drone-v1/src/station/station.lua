@@ -1,0 +1,547 @@
+-- station.lua: the drone station (master terminal + advanced monitor).
+--
+-- Talks to the drone (dr_cmd / dr_ack / dr_tele / dr_plan / dr_obs / dr_event) and
+-- to the arm master (cl6_cmd -> cl6_status), draws the monitor (view.lua), runs the
+-- launch / recovery sequences, pings the drone once a second (the drone flies home
+-- if it stops hearing us), and records everything it receives so a flight can be
+-- replayed on the monitor later.
+--
+-- Files on this computer:
+--   station.log            events "<epoch ms> S <KIND> <text>" (log.lua, rotated at 200 kB)
+--   data/*_tele.csv        telemetry, 5 Hz, plus prediction error
+--   data/*_rec.csv         every message received: t_ms,proto,serialised table (for replay)
+--   station.cfg            optional {drone = <id>, arm = <id>} to pin the computer ids
+--
+-- Commands (terminal; type help):
+--   goto x [y] z | fly x z [alt] | orbit x z [r] [alt] | hold | rth | descend | kill
+--   setdock | learn on|off | bench props|elevons | save | status      -> the drone
+--   launch            drone spins up on the arm, the arm lets go when it is ready
+--   recover           drone flies home and hovers, the arm docks it and keeps hold
+--   release           the arm lets go (no checks)        arm <line>  any arm command
+--   stop              stop the running sequence and the arm's task (drone keeps flying)
+--   page map|profile|flight|dock   zoom <blocks per px>   center [x z]   clear trail|map
+--   mark <text>       note in the logs                   replay <file> [speed]
+--   quit
+local G = require("log")
+local view = require("view")
+
+G.FILE, G.WHO = "station.log", "S"
+
+local S = {
+    tele = nil, teleT = nil, teleAge = nil, droneId = nil,
+    plan = nil, planVersion = 0, trail = {}, obs = {}, events = {}, home = nil,
+    pred = nil, predErr = nil, predHist = {}, dockHist = {},
+    arm = {}, armId = nil, acks = {}, seq = 0,
+    job = nil, replay = false, quit = false,
+}
+local cfg = {}
+local TRAIL_MAX = 1500
+local modem
+
+-- ---------------------------------------------------------------- terminal
+local tw, th = term.getSize()
+local top = term.current()
+local head = window.create(top, 1, 1, tw, 1)
+local logw = window.create(top, 1, 2, tw, th - 2)
+local inw = window.create(top, 1, th, tw, 1)
+
+local COL = {ERR = colors.red, KILL = colors.red, WARN = colors.orange, JOB = colors.lightBlue, DRONE = colors.white,
+    ARM = colors.yellow, ACK = colors.lightGray, CMD = colors.cyan}
+local function say(kind, text)
+    logw.setTextColor(COL[kind] or colors.lightGray)
+    local w = tw
+    local line = string.format("%s %s", kind, text)
+    while #line > 0 do
+        logw.scroll(1)
+        logw.setCursorPos(1, th - 2)
+        logw.write(line:sub(1, w))
+        line = line:sub(w + 1)
+    end
+    inw.restoreCursor()
+end
+G.echo = function(kind, text) say(kind, text) end
+local function ev(kind, fmt, ...) G.ev(kind, fmt, ...) end
+
+local function event(text)
+    S.events[#S.events + 1] = text
+    if #S.events > 50 then table.remove(S.events, 1) end
+end
+
+local function header()
+    local t = S.tele or {}
+    head.setBackgroundColor(colors.gray)
+    head.clear()
+    head.setCursorPos(1, 1)
+    head.setTextColor(colors.white)
+    local a = S.arm
+    head.write(string.format(" drone %s %s | %s | arm %s%s | %s",
+        tostring(S.droneId or "?"), (S.teleAge or 99) > 2 and "NO LINK" or (t.mode or "?"),
+        t.p and string.format("%.0f %.0f %.0f %.1fb/s", t.p[1], t.p[2], t.p[3], t.speed or 0) or "-",
+        a.t and (os.clock() - a.t < 3 and (a.busy and "busy" or "idle") or "LOST") or "?",
+        a.holding and " holding" or "", S.job and (S.job.name .. ":" .. (S.job.step or "")) or (S.replay and "REPLAY" or "")):sub(1, tw))
+    inw.restoreCursor()
+end
+
+-- ---------------------------------------------------------------- recording
+local datalog
+do local ok, d = pcall(require, "datalog") if ok then datalog = d end end
+local rec, telew
+local function ser(m)
+    local ok, s = pcall(textutils.serialize, m, {compact = true})
+    if not ok then s = textutils.serialize(m) end
+    return (s:gsub("[\r\n]", " "))
+end
+local function record(proto, m)
+    if S.replay or not datalog then return end
+    if not rec then rec = datalog.open("rec", {"t_ms", "proto", "msg"}) end
+    rec.row(os.epoch("utc"), proto, ser(m))
+end
+
+-- ---------------------------------------------------------------- prediction
+-- Where will the drone be in the next 10 s? Kinematic: velocity steers toward the
+-- planned route (or the commanded velocity) with the drone's acceleration limit,
+-- slowing for the goal. Every prediction is kept; 3 s later the gap between what
+-- was predicted and where the drone really is goes to the log (model error).
+local function predict(t)
+    if not (t.p and t.v) then return nil end
+    local p = {t.p[1], t.p[2], t.p[3]}
+    local v = {t.v[1], t.v[2], t.v[3]}
+    local amax = t.amax or 6
+    local pts = {}
+    if S.plan and S.plan.goal and (t.mode == "GOTO") then
+        for _, q in ipairs(S.plan.path or {}) do pts[#pts + 1] = q end
+        pts[#pts + 1] = S.plan.goal
+    end
+    local vc = t.vcmd or {0, 0, 0}
+    local cruise = math.max(2, math.sqrt(vc[1] ^ 2 + vc[2] ^ 2 + vc[3] ^ 2))
+    local out, idx, dt = {{p[1], p[2], p[3]}}, 1, 0.25
+    for k = 1, 40 do
+        local want
+        if #pts > 0 then
+            while idx < #pts do
+                local q = pts[idx]
+                if (q[1] - p[1]) ^ 2 + ((q[2] or p[2]) - p[2]) ^ 2 + (q[3] - p[3]) ^ 2 < 9 then idx = idx + 1 else break end
+            end
+            local q = pts[idx]
+            local d = {q[1] - p[1], (q[2] or p[2]) - p[2], q[3] - p[3]}
+            local L = math.sqrt(d[1] ^ 2 + d[2] ^ 2 + d[3] ^ 2)
+            local sp = cruise
+            if idx == #pts then sp = math.min(sp, math.sqrt(2 * 0.5 * amax * L)) end
+            want = L > 1e-3 and {d[1] / L * sp, d[2] / L * sp, d[3] / L * sp} or {0, 0, 0}
+        else
+            want = vc
+        end
+        local dv = {want[1] - v[1], want[2] - v[2], want[3] - v[3]}
+        local L = math.sqrt(dv[1] ^ 2 + dv[2] ^ 2 + dv[3] ^ 2)
+        local lim = amax * dt
+        if L > lim then for i = 1, 3 do dv[i] = dv[i] * lim / L end end
+        for i = 1, 3 do v[i] = v[i] + dv[i] p[i] = p[i] + v[i] * dt end
+        if k % 2 == 0 then out[#out + 1] = {p[1], p[2], p[3]} end
+    end
+    return out
+end
+
+local function predCheck(t)
+    if not t.p then return end
+    local now = os.clock()
+    -- the prediction made ~3 s ago: its point for "now" is index 1 + 3 s / 0.5 s
+    while S.predHist[1] and now - S.predHist[1].t > 3.2 do
+        local h = table.remove(S.predHist, 1)
+        if now - h.t < 3.6 and h.pts[7] then
+            local q = h.pts[7]
+            S.predErr = math.sqrt((q[1] - t.p[1]) ^ 2 + (q[2] - t.p[2]) ^ 2 + (q[3] - t.p[3]) ^ 2)
+        end
+    end
+end
+
+-- ---------------------------------------------------------------- messages
+local lastTeleRow, lastPred = 0, 0
+local function onTele(m, from)
+    S.droneId = S.droneId or from
+    local prevMode = S.tele and S.tele.mode
+    S.tele, S.teleT = m, os.clock()
+    if m.home then S.home = m.home end
+    if m.mode ~= prevMode and prevMode then event(string.format("mode %s -> %s", prevMode, m.mode)) end
+    if m.p then
+        local last = S.trail[#S.trail]
+        if not last or (last[1] - m.p[1]) ^ 2 + (last[2] - m.p[2]) ^ 2 + (last[3] - m.p[3]) ^ 2 > 0.25 then
+            S.trail[#S.trail + 1] = {m.p[1], m.p[2], m.p[3], m = m.mode, leg = S.planVersion}
+            if #S.trail > TRAIL_MAX then table.remove(S.trail, 1) end
+        end
+        local d = m.home and m.home.dock
+        if d then
+            S.dockHist[#S.dockHist + 1] = {os.clock(), math.sqrt((m.p[1] - d[1]) ^ 2 + (m.p[2] - d[2]) ^ 2 + (m.p[3] - d[3]) ^ 2)}
+            while S.dockHist[1] and os.clock() - S.dockHist[1][1] > 30 do table.remove(S.dockHist, 1) end
+        end
+    end
+    predCheck(m)
+    if os.clock() - lastPred >= 0.5 then
+        lastPred = os.clock()
+        S.pred = predict(m)
+        if S.pred then S.predHist[#S.predHist + 1] = {t = os.clock(), pts = S.pred} end
+    end
+    if not S.replay and datalog and os.clock() - lastTeleRow >= 0.19 then
+        lastTeleRow = os.clock()
+        if not telew then
+            telew = datalog.open("tele", {"t_ms", "mode", "phase", "x", "y", "z", "vx", "vy", "vz", "speed", "pitch", "heading",
+                "belly", "rot1", "rot2", "rpm1", "rpm2", "el1", "el2", "elm1", "elm2", "att", "ready", "conn", "link",
+                "tick_ms", "late", "kT", "kA", "cT", "cA", "pred_err", "arm_busy", "arm_holding", "job"})
+        end
+        local p, v = m.p or {}, m.v or {}
+        local r, c, e, em = m.rot or {}, m.rpm or {}, m.el or {}, m.elm or {}
+        telew.row(os.epoch("utc"), m.mode, m.phase, p[1], p[2], p[3], v[1], v[2], v[3], m.speed, m.pitch, m.heading,
+            m.belly, r[1], r[2], c[1], c[2], e[1], e[2], em[1], em[2], m.att, m.ready, m.conn, m.link,
+            m.tickMs, m.late, m.kT, m.kA, m.cT, m.cA, S.predErr, S.arm.busy, S.arm.holding,
+            S.job and (S.job.name .. ":" .. (S.job.step or "")))
+    end
+end
+
+local function handle(proto, m, from)
+    if type(m) ~= "table" then return end
+    if cfg.drone and proto:sub(1, 3) == "dr_" and from ~= cfg.drone then return end
+    if proto == "dr_tele" then onTele(m, from)
+    elseif proto == "dr_plan" then
+        S.plan = m
+        S.planVersion = S.planVersion + 1
+        ev("PLAN", "%s goal %s, %d waypoints", tostring(m.mode),
+            m.goal and string.format("%.0f %.0f %.0f", m.goal[1], m.goal[2] or 0, m.goal[3]) or "-", m.path and #m.path or 0)
+    elseif proto == "dr_obs" then
+        for _, p in ipairs(m.pts or {}) do
+            local k = math.floor(p[1] / 2) .. "," .. math.floor(p[3] / 2)
+            local o = S.obs[k]
+            if not o or p[2] > o[2] then S.obs[k] = {p[1], p[2], p[3]} end
+        end
+    elseif proto == "dr_event" then
+        ev("DRONE", "%s %s", tostring(m.kind), tostring(m.text))
+        event(string.format("%s %s", tostring(m.kind), tostring(m.text)))
+    elseif proto == "dr_ack" then
+        S.acks[m.seq or -1] = {ok = m.ok, msg = m.msg, t = os.clock(), from = "drone"}
+        ev("ACK", "drone #%s %s %s", tostring(m.seq), m.ok and "ok" or "NO", tostring(m.msg))
+    elseif proto == "cl6_status" then
+        if cfg.arm and from ~= cfg.arm then return end
+        S.armId = S.armId or from
+        local a = S.arm
+        a.t = os.clock()
+        if m.beat then a.busy, a.holding, a.powered = m.busy, m.holding, m.powered
+        else
+            if m.busy ~= nil then a.busy = m.busy end
+            if m.seq then
+                local prev = S.acks[m.seq]
+                S.acks[m.seq] = {ok = m.ok, msg = m.msg, done = m.done or (prev and prev.done), t = os.clock(), from = "arm"}
+                ev("ARM", "#%s %s%s %s", tostring(m.seq), m.done and "done " or "", m.ok and "ok" or "NO", tostring(m.msg))
+                if m.done then event("arm: " .. tostring(m.msg)) end
+            end
+        end
+    elseif proto == "cl6_docked" then
+        if m.side == "drone" then ev("DOCKED", "drone reports latched") event("drone latched") end
+    else return end
+    record(proto, m)
+end
+
+-- ---------------------------------------------------------------- sending
+local function nextSeq() S.seq = S.seq + 1 return S.seq end
+
+local function toDrone(line, quiet)
+    if S.replay then say("WARN", "replaying - not sending") return nil end
+    local seq = nextSeq()
+    local m = {line = line, seq = seq}
+    local id = cfg.drone or S.droneId
+    if id then rednet.send(id, m, "dr_cmd") else rednet.broadcast(m, "dr_cmd") end
+    if not quiet then ev("CMD", "drone #%d: %s", seq, line) end
+    return seq
+end
+
+local function toArm(line)
+    if S.replay then say("WARN", "replaying - not sending") return nil end
+    local seq = nextSeq()
+    local m = {line = line, seq = seq, drone = cfg.drone or S.droneId}
+    local id = cfg.arm or S.armId
+    if id then rednet.send(id, m, "cl6_cmd") else rednet.broadcast(m, "cl6_cmd") end
+    ev("CMD", "arm #%d: %s", seq, line)
+    return seq
+end
+
+local function kill(why)
+    ev("KILL", "kill sent (%s)", why)
+    event("KILL (" .. why .. ")")
+    for _ = 1, 3 do rednet.broadcast({cmd = "kill", seq = nextSeq()}, "dr_cmd") end
+end
+
+-- ---------------------------------------------------------------- sequences
+-- A job is a coroutine run by jobLoop; it polls S (tele, arm, acks). Steps are
+-- logged so the log tells exactly where a launch or recovery stopped.
+local function step(name)
+    S.job.step = name
+    ev("JOB", "%s: %s", S.job.name, name)
+end
+local function fail(msg) error({jobfail = msg}, 0) end
+local function waitFor(what, timeout, pred, abortIf)
+    local t0 = os.clock()
+    while true do
+        local r = pred()
+        if r then return r end
+        if abortIf then local why = abortIf() if why then fail(what .. ": " .. why) end end
+        if os.clock() - t0 > timeout then fail(what .. ": timed out after " .. timeout .. " s") end
+        sleep(0.1)
+    end
+end
+local function fresh() return S.tele and (S.teleAge or 99) < 2 end
+local function mode() return S.tele and S.tele.mode end
+-- wait for the drone's ack, then for telemetry sent after it (the drone acks in
+-- the same tick it acts, so that telemetry shows the new mode)
+local function ack(seq, timeout, what)
+    local a = waitFor(what or "reply", timeout or 5, function() return S.acks[seq] end)
+    if not a.ok then fail((what or "command") .. " refused: " .. tostring(a.msg)) end
+    local t = a.t
+    waitFor("telemetry after " .. (what or "command"), 3, function() return S.teleT and S.teleT > t end)
+    return a
+end
+local function lostDrone() if not fresh() then return "lost the drone's telemetry" end end
+
+local JOBS = {}
+function JOBS.launch()
+    step("checks")
+    if not fresh() then fail("no telemetry from the drone") end
+    if mode() ~= "DOCKED" then fail("drone is " .. tostring(mode()) .. ", not DOCKED") end
+    if not S.tele.conn then fail("drone's connector isn't latched to anything") end
+    if not (S.arm.t and os.clock() - S.arm.t < 3) then fail("arm master not heard (is clarm running?)") end
+    step("spin up")
+    ack(toDrone("launch"), 5, "launch")
+    local ok, err = pcall(waitFor, "props at speed", 25,
+        function() return mode() == "PRELAUNCH" and S.tele.ready end,
+        function() if mode() ~= "PRELAUNCH" then return "drone left PRELAUNCH (" .. tostring(mode()) .. ")" end return lostDrone() end)
+    if not ok then kill("launch: not ready") error(err, 0) end
+    step("release")
+    toArm("release")
+    ok, err = pcall(waitFor, "let go", 12, function() return mode() ~= "PRELAUNCH" and mode() ~= "DOCKED" end, lostDrone)
+    if not ok then kill("launch: the arm didn't let go") error(err, 0) end
+    step("climbing")
+    waitFor("clear of the arm", 20, function() return mode() ~= "LAUNCH" end,
+        function() if mode() == "KILL" then return "drone killed itself" end return lostDrone() end)
+    return "launched, drone " .. tostring(mode())
+end
+
+function JOBS.recover()
+    step("checks")
+    if not fresh() then fail("no telemetry from the drone") end
+    local m = mode()
+    if m == "DOCKED" or m == "LATCHED" or m == "KILL" or m == "PRELAUNCH" then fail("drone is " .. m) end
+    if not (S.tele.home and S.tele.home.dock) then fail("drone has no dock point (setdock)") end
+    if not (S.arm.t and os.clock() - S.arm.t < 3) then fail("arm master not heard") end
+    if S.arm.busy then fail("arm is busy (stop it first)") end
+    if mode() ~= "DOCKHOLD" then
+        step("flying home")
+        ack(toDrone("rth"), 5, "rth")
+    end
+    step("settling at the dock point")
+    waitFor("steady at the dock point", 300, function() return mode() == "DOCKHOLD" and S.tele.ready end,
+        function() local mm = mode() if mm ~= "GOTO" and mm ~= "DOCKHOLD" then return "drone switched to " .. tostring(mm) end return lostDrone() end)
+    step("arm docking")
+    local seq = toArm("dock drone keep")
+    local a = waitFor("arm reply", 5, function() return S.acks[seq] end)
+    if not a.ok then fail("arm: " .. tostring(a.msg)) end
+    local ok, err = pcall(waitFor, "latch", 120, function() return mode() == "LATCHED" or mode() == "DOCKED" end,
+        function()
+            local r = S.acks[seq]
+            if r and r.done then return "arm dock ended: " .. tostring(r.msg) end
+            if mode() ~= "DOCKHOLD" then return "drone left DOCKHOLD (" .. tostring(mode()) .. ")" end
+            return lostDrone()
+        end)
+    if not ok then toArm("stop") error(err, 0) end
+    step("spinning down")
+    waitFor("props off", 15, function() return mode() == "DOCKED" end, lostDrone)
+    return "recovered: the arm is holding the drone (launch to fly again)"
+end
+
+-- replay a recording onto the monitor
+function JOBS.replay(file, speed)
+    speed = speed or 1
+    local h = fs.open(file, "r")
+    if not h then fail("can't open " .. file) end
+    S.replay = true
+    S.trail, S.obs, S.plan, S.tele = {}, {}, nil, nil
+    step("playing " .. file)
+    local t0, w0
+    h.readLine()
+    while true do
+        local line = h.readLine()
+        if not line then break end
+        local ts, proto, body = line:match("^(%d+),([%w_]+),(.*)$")
+        if ts then
+            ts = tonumber(ts)
+            if not t0 then t0, w0 = ts, os.clock() end
+            local due = w0 + (ts - t0) / 1000 / speed
+            if due > os.clock() then sleep(due - os.clock()) end
+            local m = textutils.unserialize(body)
+            if m then handle(proto, m, m.id) end
+            if proto == "dr_tele" then S.teleT = os.clock() end
+        end
+    end
+    h.close()
+    S.replay = false
+    return "replay finished"
+end
+
+local function startJob(name, ...)
+    if S.job then say("WARN", "busy with " .. S.job.name .. " (stop first)") return end
+    local args = table.pack(...)
+    S.job = {name = name, step = "start", t0 = os.clock()}
+    S.job.co = coroutine.create(function() return JOBS[name](table.unpack(args, 1, args.n)) end)
+    ev("JOB", "%s started", name)
+    os.queueEvent("st_job")
+end
+
+-- ---------------------------------------------------------------- commands
+local DRONE = {["goto"] = 1, fly = 1, orbit = 1, hold = 1, hover = 1, rth = 1, home = 1, descend = 1, setdock = 1,
+    learn = 1, bench = 1, save = 1, status = 1, abort = 1}
+
+local HELP = {
+    "goto x [y] z | fly x z [alt] | orbit x z [r] [alt]",
+    "hold | rth | descend | kill | setdock | learn on|off",
+    "bench props|elevons | save | status   (-> drone)",
+    "launch | recover | release | stop | arm <line>",
+    "page map|profile|flight|dock | zoom n | center [x z]",
+    "clear trail|map | mark <text> | replay <file> [x] | quit",
+}
+
+local function runLine(line)
+    local w = {}
+    for a in line:gmatch("%S+") do w[#w + 1] = a end
+    local c = (w[1] or ""):lower()
+    if c == "" then return end
+    if c == "help" or c == "?" then for _, l in ipairs(HELP) do say("HELP", l) end
+    elseif c == "kill" then kill("typed")
+    elseif DRONE[c] then toDrone(line)
+    elseif c == "launch" or c == "recover" then startJob(c)
+    elseif c == "release" then toArm("release")
+    elseif c == "arm" then toArm(line:match("^%s*%S+%s+(.*)$") or "")
+    elseif c == "stop" then
+        if S.job then ev("JOB", "%s stopped by hand", S.job.name) S.job = nil end
+        toArm("stop")
+    elseif c == "page" and w[2] then view.page = w[2]:lower()
+    elseif c == "zoom" and tonumber(w[2]) then view.zoom = tonumber(w[2])
+    elseif c == "center" then view.center = (tonumber(w[2]) and tonumber(w[3])) and {tonumber(w[2]), tonumber(w[3])} or nil
+    elseif c == "clear" and w[2] == "trail" then S.trail = {}
+    elseif c == "clear" and w[2] == "map" then S.obs = {}
+    elseif c == "mark" then ev("MARK", "%s", line:match("^%s*%S+%s+(.*)$") or "")
+    elseif c == "replay" and w[2] then startJob("replay", w[2], tonumber(w[3]))
+    elseif c == "quit" or c == "exit" then S.quit = true
+    else say("WARN", "unknown command (help)") end
+end
+
+-- ---------------------------------------------------------------- loops
+local function radioLoop()
+    while true do
+        local e, from, m, proto = os.pullEvent("rednet_message")
+        if type(proto) == "string" and not S.replay then handle(proto, m, from) end
+    end
+end
+
+local function pingLoop()
+    while true do
+        if not S.replay then
+            local id = cfg.drone or S.droneId
+            local m = {cmd = "ping", seq = 0}
+            if id then rednet.send(id, m, "dr_cmd") else rednet.broadcast(m, "dr_cmd") end
+        end
+        sleep(1)
+    end
+end
+
+local function drawLoop(mon)
+    local lastLink = true
+    while true do
+        S.teleAge = S.teleT and (os.clock() - S.teleT) or nil
+        local link = (S.teleAge or 99) < 3
+        if link ~= lastLink and S.droneId then
+            ev(link and "LINK" or "WARN", link and "drone telemetry back" or "drone telemetry lost")
+            lastLink = link
+        end
+        header()
+        if mon then pcall(view.draw, S) end
+        sleep(0.5)
+    end
+end
+
+local function touchLoop()
+    while true do
+        local _, side, x, y = os.pullEvent("monitor_touch")
+        local a = view.touch(S, x, y)
+        if a and a.cmd then
+            if a.cmd == "kill" then kill("monitor") else ev("CMD", "monitor: %s", a.cmd) runLine(a.cmd) end
+        end
+        os.queueEvent("st_redraw")
+    end
+end
+
+local function jobLoop()
+    local filter
+    while true do
+        local ev_ = table.pack(os.pullEventRaw())
+        local j = S.job
+        if j and j.co and (filter == nil or filter == ev_[1] or ev_[1] == "st_job") then
+            local r = table.pack(coroutine.resume(j.co, table.unpack(ev_, 1, ev_.n)))
+            if not r[1] then
+                local e = r[2]
+                local msg = type(e) == "table" and e.jobfail or tostring(e)
+                ev("ERR", "%s failed at '%s': %s", j.name, tostring(j.step), msg)
+                event(j.name .. " FAILED: " .. msg)
+                S.job, filter = nil, nil
+                S.replay = false
+            elseif coroutine.status(j.co) == "dead" then
+                ev("JOB", "%s done: %s", j.name, tostring(r[2]))
+                event(j.name .. ": " .. tostring(r[2]))
+                S.job, filter = nil, nil
+            else
+                filter = r[2]
+            end
+        elseif not j then filter = nil end
+    end
+end
+
+local function inputLoop()
+    local hist = {}
+    while not S.quit do
+        inw.setBackgroundColor(colors.black)
+        inw.clear()
+        inw.setCursorPos(1, 1)
+        inw.setTextColor(colors.yellow)
+        inw.write("> ")
+        inw.setTextColor(colors.white)
+        local old = term.redirect(inw)
+        local line = read(nil, hist)
+        term.redirect(old)
+        if line and line:match("%S") then
+            hist[#hist + 1] = line
+            ev("CMD", "typed: %s", line)
+            local ok, e = pcall(runLine, line)
+            if not ok then say("ERR", tostring(e)) end
+        end
+    end
+end
+
+-- ---------------------------------------------------------------- start
+if fs.exists("station.cfg") then
+    local h = fs.open("station.cfg", "r")
+    local t = textutils.unserialize(h.readAll() or "")
+    h.close()
+    if type(t) == "table" then cfg = t end
+end
+modem = peripheral.find("modem", function(_, p) return p.isWireless and p.isWireless() end)
+term.clear()
+if not modem then print("No wireless/ender modem on the station.") return end
+rednet.open(peripheral.getName(modem))
+local mon = peripheral.find("monitor")
+if mon then view.init(mon) end
+logw.setBackgroundColor(colors.black) logw.clear()
+ev("START", "station %d, monitor %s, drone %s, arm %s", os.getComputerID(), mon and peripheral.getName(mon) or "none",
+    tostring(cfg.drone or "auto"), tostring(cfg.arm or "auto"))
+say("HELP", "type help for commands")
+local ok, err = pcall(parallel.waitForAny, inputLoop, radioLoop, pingLoop, function() drawLoop(mon) end, touchLoop, jobLoop)
+G.flush()
+if rec then rec.close() end
+if telew then telew.close() end
+term.redirect(top)
+term.setCursorPos(1, th)
+if not ok then printError(err) G.ev("FATAL", "%s", tostring(err)) G.flush() end
+print("station stopped")

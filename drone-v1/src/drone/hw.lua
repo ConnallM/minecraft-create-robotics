@@ -1,0 +1,237 @@
+-- hw.lua: the drone's peripherals.
+--
+-- Roles (saved in drone.cfg by `setup`):
+--   props[1|2]  = {motor = name, gyro = name, sign = +1|-1}     1 = left, 2 = right
+--   elevons[1|2] = {motor, spring, bearing, relay, sign}         sign: motor sign that makes the bearing angle grow
+--   sensors[role] = name    roles: fwd_left fwd_nose fwd_right down tail
+--   connector = name, connRelay = name (optional: a relay that extends the connector)
+--
+-- Every setter in these mods is a main-thread call (it waits for the next game
+-- tick), so hw never calls one directly in the control loop: hw.jobs() returns
+-- the calls this tick needs, and the main loop runs them in parallel with the
+-- pose read, so they all land in the same tick. Getters are free.
+local V = require("vec")
+local M = {}
+
+M.ELEV_RPM = 24        -- elevon drive speed (bearing turns 6 deg/s per RPM): 144 deg/s
+M.ELEV_MAX = 30        -- deg either side of the elevon's zero
+M.TILT_MAX = 11        -- deg: the gyro bearing's cone is 12, it reached ~10.8-11.8 in the bench test
+M.RPM_MAX = 256
+
+local log = function() end
+local P = {}           -- wrapped peripherals by name
+M.found = {}
+M.cfg = nil
+M.Rb = V.qid()         -- model frame -> plot (as-built) frame
+M.last = {}            -- last value written per key (skip unchanged writes)
+M.state = {props = {{}, {}}, elevons = {{}, {}}, sensors = {}, connected = nil}
+M.armed = false
+
+local function has(p, ...) for _, m in ipairs({...}) do if type(p[m]) ~= "function" then return false end end return true end
+
+function M.init(cfg, logger)
+    log = logger or log
+    M.cfg = cfg
+    M.found = {gyro = {}, motor = {}, rsc = {}, spring = {}, bearing = {}, relay = {}, optical = {}, connector = {}, engine = {}}
+    for _, name in ipairs(peripheral.getNames()) do
+        local p = peripheral.wrap(name)
+        local t = peripheral.getType(name)
+        P[name] = p
+        if p and has(p, "setManualTarget") then table.insert(M.found.gyro, name)
+        elseif p and has(p, "setGeneratedSpeed") then table.insert(M.found.motor, name)
+        elseif p and has(p, "setTargetSpeed", "getTargetSpeed") then table.insert(M.found.rsc, name)
+        elseif p and has(p, "setLimit", "isRunning") then table.insert(M.found.spring, name)
+        elseif p and has(p, "getAngle", "assemble") then table.insert(M.found.bearing, name)
+        elseif p and has(p, "getDistance", "setRange") then table.insert(M.found.optical, name)
+        elseif p and has(p, "getConnectedName") then table.insert(M.found.connector, name)
+        elseif p and has(p, "getBurnTime") then table.insert(M.found.engine, name)
+        elseif t == "redstone_relay" or (p and has(p, "setOutput", "getInput") and not has(p, "isWireless")) then
+            table.insert(M.found.relay, name)
+        elseif t == "modem" and p.isWireless and p.isWireless() then M.found.wireless = name end
+    end
+    for k, v in pairs(M.found) do if type(v) == "table" then table.sort(v) end end
+    log("HW found gyro=%d motor=%d rsc=%d spring=%d bearing=%d relay=%d optical=%d connector=%d engine=%d wireless=%s",
+        #M.found.gyro, #M.found.motor, #M.found.rsc, #M.found.spring, #M.found.bearing, #M.found.relay,
+        #M.found.optical, #M.found.connector, #M.found.engine, tostring(M.found.wireless))
+    return M.found
+end
+
+function M.p(name) return name and P[name] end
+
+-- which roles are missing (empty = ready to fly)
+function M.missing()
+    local c, miss = M.cfg, {}
+    for i = 1, 2 do
+        local pr = c.props and c.props[i]
+        if not (pr and P[pr.motor] and P[pr.gyro]) then miss[#miss + 1] = "prop " .. i end
+        local el = c.elevons and c.elevons[i]
+        if not (el and P[el.motor] and P[el.bearing]) then miss[#miss + 1] = "elevon " .. i end
+    end
+    if not M.found.wireless then miss[#miss + 1] = "wireless modem" end
+    return miss
+end
+
+-- ---------------------------------------------------------------- relays (clutch / connector)
+local SIDES = {"top", "bottom", "left", "right", "front", "back"}
+local function relayAll(name, on)
+    local r = P[name]
+    if not r then return end
+    for _, s in ipairs(SIDES) do pcall(r.setOutput, s, on) end
+end
+M.relayAll = relayAll
+
+-- ---------------------------------------------------------------- reads (free, every tick)
+function M.read()
+    local c, S = M.cfg, M.state
+    for i = 1, 2 do
+        local pr = c.props and c.props[i]
+        local g = pr and P[pr.gyro]
+        local s = S.props[i]
+        if g then
+            local okr, rpm = pcall(g.getRotationSpeed)
+            s.rpm = okr and tonumber(rpm) or 0
+            local ok, th = pcall(g.getThrust)
+            s.thrustRead = ok and tonumber(th) or nil
+            local ok2, ta = pcall(g.getTiltAngle)
+            s.tilt = ok2 and tonumber(ta) or nil
+        end
+        local el = c.elevons and c.elevons[i]
+        local b = el and P[el.bearing]
+        if b then
+            local ok, a = pcall(b.getAngle)
+            S.elevons[i].angle = ok and tonumber(a) or nil
+        end
+    end
+    for role, name in pairs(c.sensors or {}) do
+        local o = P[name]
+        if o then
+            local okh, hit = pcall(o.hasHit)
+            if okh and hit then
+                local okd, d = pcall(o.getDistance)
+                S.sensors[role] = okd and tonumber(d) or nil
+            else
+                S.sensors[role] = false          -- nothing within range
+            end
+        end
+    end
+    local cn = c.connector and P[c.connector]
+    if cn then
+        local ok, n = pcall(cn.getConnectedName)
+        S.connected = ok and n or nil
+        if S.connected == "" then S.connected = nil end
+    end
+    return S
+end
+
+-- ---------------------------------------------------------------- writes (main thread: batched)
+local pending = {}
+local function want(key, value, fn, eps)
+    local old = M.last[key]
+    if old ~= nil and type(value) == "number" and math.abs(old - value) <= (eps or 0) then return end
+    if old ~= nil and type(value) ~= "number" and old == value then return end
+    M.last[key] = value
+    pending[#pending + 1] = fn
+end
+function M.forget() M.last = {} end
+
+-- set a prop: rpm (signed by the prop's learned sign), tilt = body-frame thrust direction (unit)
+function M.setProp(i, rpm, tiltDir)
+    local pr = M.cfg.props and M.cfg.props[i]
+    if not pr then return end
+    local r = math.floor(V.clamp(rpm * (pr.sign or 1), -M.RPM_MAX, M.RPM_MAX) + 0.5)
+    local mot = P[pr.motor]
+    if mot then
+        if mot.setGeneratedSpeed then want("rpm" .. i, r, function() mot.setGeneratedSpeed(r) end)
+        elseif mot.setTargetSpeed then
+            if r == 0 then r = 1 end
+            want("rpm" .. i, r, function() mot.setTargetSpeed(r) end)
+        end
+    end
+    local g = P[pr.gyro]
+    if g and tiltDir then
+        local d = V.qrot(M.Rb, tiltDir)                    -- model frame -> as-built (plot) frame
+        local key = "tilt" .. i
+        local old = M.last[key]
+        if not old or V.dot(old, d) < math.cos(math.rad(0.15)) then
+            M.last[key] = d
+            pending[#pending + 1] = function() g.setManualTarget({d[1], d[2], d[3]}) end
+        end
+    end
+end
+
+-- elevon to `deg` from its zero. The torsion spring passes rotation only up to its limit
+-- and springs back to its start when the input stops, so a held deflection = spring limit
+-- |angle| with the motor still turning that way. The bearing reading trims the limit.
+M.elevTrim = {0, 0}
+function M.setElevon(i, deg)
+    local el = M.cfg.elevons and M.cfg.elevons[i]
+    if not el then return end
+    local zero = el.zero or 0
+    local target = zero + V.clamp(deg, -M.ELEV_MAX, M.ELEV_MAX)
+    local meas = M.state.elevons[i].angle
+    if meas then   -- slow integral trim on the limit from the bearing's real angle
+        local err = V.wrap180(target - meas)
+        if math.abs(target) > 1 then M.elevTrim[i] = V.clamp(M.elevTrim[i] + 0.05 * err * V.sign(target), -6, 6) end
+    end
+    local lim = math.floor(math.abs(target) + M.elevTrim[i] + 0.5)
+    if math.abs(target) < 0.5 then lim = 0 end
+    lim = V.clamp(lim, 0, 180)
+    local rpm = (lim == 0) and 0 or V.sign(target) * M.ELEV_RPM * (el.sign or 1)
+    local sp, mot = P[el.spring], P[el.motor]
+    if sp then want("lim" .. i, lim, function() sp.setLimit(lim) end) end
+    if mot and mot.setGeneratedSpeed then want("erpm" .. i, rpm, function() mot.setGeneratedSpeed(rpm) end)
+    elseif mot and mot.setTargetSpeed then
+        local r = rpm == 0 and 1 or rpm
+        want("erpm" .. i, r, function() mot.setTargetSpeed(r) end)
+    end
+    -- clutch: relay OFF = clutch engaged (a powered Create clutch disconnects)
+    if el.relay and P[el.relay] then want("clutch" .. i, M.armed and "on" or "off", function() relayAll(el.relay, not M.armed) end) end
+end
+
+function M.setConnector(on)
+    local r = M.cfg.connRelay and P[M.cfg.connRelay]
+    if r then want("conn", on and "on" or "off", function() relayAll(M.cfg.connRelay, on) end) end
+end
+
+-- calls queued since the last jobs() (run them in parallel inside one tick)
+function M.jobs()
+    local j = pending
+    pending = {}
+    return j
+end
+
+-- everything safe: props stopped, gyros straight, elevons released to their spring zero
+function M.safe()
+    M.armed = false
+    for i = 1, 2 do
+        M.setProp(i, 0, {1, 0, 0})
+        local el = M.cfg.elevons and M.cfg.elevons[i]
+        if el then
+            local mot = P[el.motor]
+            if mot and mot.setGeneratedSpeed then want("erpm" .. i, 0, function() mot.setGeneratedSpeed(0) end) end
+            if el.relay and P[el.relay] then want("clutch" .. i, "off", function() relayAll(el.relay, true) end) end
+        end
+    end
+end
+
+-- boot-time settings (main thread, run once): sensor range, bearing locking
+function M.bootJobs(range)
+    local j = {}
+    for _, name in ipairs(M.found.optical) do
+        local o = P[name]
+        j[#j + 1] = function() pcall(o.setRange, range or 64) end
+    end
+    return j
+end
+
+-- the gyro bearing's own facing in the as-built frame (used to detect a rotated paste)
+function M.gyroNormal()
+    local pr = M.cfg.props and M.cfg.props[1]
+    local g = pr and P[pr.gyro] or (M.found.gyro[1] and P[M.found.gyro[1]])
+    if not g then return nil end
+    local ok, n = pcall(g.getBlockNormal)
+    if ok and type(n) == "table" then return {n[1], n[2], n[3]} end
+    return nil
+end
+
+return M

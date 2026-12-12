@@ -1,0 +1,457 @@
+-- drone.lua: the flight computer.   drone [setup | bench props | bench elevons]
+--
+-- Every game tick: one sublevel.getLogicalPose() (a main-thread call, so it costs the tick)
+-- runs side by side with every actuator write queued last tick - they all land in the same
+-- tick. Then: estimate -> nav -> controller -> queue the writes -> learn -> radio -> log.
+-- Commands come from the station (dr_cmd) or the keyboard; both go through runCommand.
+package.path = "/?.lua;/?/init.lua;" .. package.path
+local V = require("vec")
+local hw = require("hw")
+local A = require("aero")
+local E = require("est")
+local C = require("ctl")
+local N = require("nav")
+local MAP = require("map")
+local K = require("link")
+local G = require("log")
+local SID = require("sysid")
+
+local CFG_FILE = "drone.cfg"
+local D = {running = true, cfg = nil, model = nil, tick = 0, learn = true, last = {}, screen = {},
+           tele = 0, obsT = 0, saveT = 0, dockArm = false, latched = nil, fw = nil, lastMode = nil,
+           msgs = {}, late = 0}
+
+local function ev(kind, fmt, ...) return G.ev(kind, fmt, ...) end
+local function say(fmt, ...)
+    local t = select("#", ...) > 0 and string.format(fmt, ...) or fmt
+    table.insert(D.msgs, t)
+    if #D.msgs > 6 then table.remove(D.msgs, 1) end
+end
+
+-- ------------------------------------------------------------------ config
+local function loadCfg()
+    if not fs.exists(CFG_FILE) then return {} end
+    local h = fs.open(CFG_FILE, "r")
+    local t = textutils.unserialise(h.readAll() or "")
+    h.close()
+    return type(t) == "table" and t or {}
+end
+local function saveCfg()
+    local c = D.cfg
+    c.params = {kT = A.params.kT, kA = A.params.kA, kv = A.params.kv, kD = A.params.kD, learned = true}
+    c.comModel = E.comModel
+    local h = fs.open(CFG_FILE, "w")
+    h.write(textutils.serialise(c))
+    h.close()
+    ev("CFG", "saved kT=%.3f kA=%.3f", A.params.kT, A.params.kA)
+end
+D.saveCfg = saveCfg
+
+-- elevon zero from the model: the bearing angle that lays each elevon's sails flat (normal
+-- along +-dorsal), so a flat-built elevon has zero 0 and a forward-facing one +-90
+local function elevonZeros(model)
+    local z = {0, 0}
+    for _, srf in ipairs(model.surfaces or {}) do
+        local side = srf.hinge[3] < 0 and 1 or 2
+        local n
+        for _, s in ipairs(model.sails) do if s.body == srf.name then n = s.n break end end
+        if n then
+            local best, bestA = -1, 0
+            for a = -180, 180, 5 do
+                local r = V.qrot(V.qaxis(srf.axis, math.rad(a)), n)
+                -- flat (normal on the dorsal axis) and the sails trailing (behind the hinge)
+                local trail = 0
+                for _, s in ipairs(model.sails) do
+                    if s.body == srf.name then
+                        local rel = V.qrot(V.qaxis(srf.axis, math.rad(a)), V.sub(s.pos, srf.hinge))
+                        trail = trail + (rel[1] < -0.1 and 1 or 0)
+                    end
+                end
+                local score = math.abs(r[2]) * 10 + trail - math.abs(a) / 1000
+                if score > best then best, bestA = score, a end
+            end
+            z[side] = bestA
+        end
+    end
+    return z
+end
+
+-- ------------------------------------------------------------------ boot
+local function boot()
+    D.cfg = loadCfg()
+    local ok, model = pcall(dofile, "model.lua")
+    if not ok then error("model.lua missing - copy it from drone-v1/src/drone (tools/dronemodel.py makes it)") end
+    D.model = model
+    if D.cfg.params then for k, v in pairs(D.cfg.params) do A.params[k] = v end end
+    A.build(model, D.cfg.comModel or model.com, D.cfg.mass or model.mass, model.inertia, D.cfg.elevons)
+    E.comModel = D.cfg.comModel or model.com
+    C.elZero = D.cfg.elZero or elevonZeros(model)
+    hw.init(D.cfg, function(fmt, ...) ev("HW", fmt, ...) end)
+    -- built rotated? the gyro faces the model's nose
+    local gn = hw.gyroNormal()
+    if gn and model.gyroFacing then
+        local q, deg = E.yawBetween(model.gyroFacing, gn)
+        E.Rb, hw.Rb = V.qconj(q), q
+        if deg ~= 0 then ev("FRAME", "built turned %d deg from the schematic", deg) end
+    end
+    E.pressureAt = function(y)
+        -- Sable's pressure curve, from aero.getAirPressure where cc_sable has it
+        if aero and aero.getAirPressure then
+            local okp, p = pcall(aero.getAirPressure, y)
+            if okp and type(p) == "number" then return p end
+        end
+        return V.clamp(1.5 - 0.004 * (y - 40), 0.3, 1.6)
+    end
+    -- mass from the physics engine where available (a main-thread call, once)
+    if sublevel and sublevel.getMass then
+        local okm, m = pcall(sublevel.getMass)
+        if okm and type(m) == "number" and m > 1 then
+            ev("MASS", "sublevel mass %.2f (model %.2f)", m, model.mass)
+            A.mass = m
+        end
+    end
+    N.init(D.cfg, ev, MAP)
+    MAP.load()
+    if not K.open() then ev("WARN", "no wireless/ender modem - no radio, no GPS") end
+    G.send = function(kind, text) K.event(kind, text) end
+    G.quiet = {HW = true}
+    SID.reset()
+    ev("BOOT", "id=%d mass=%.2f elZero=%s,%s map=%d cells", os.getComputerID(), A.mass, tostring(C.elZero[1]),
+        tostring(C.elZero[2]), MAP.count)
+    local miss = hw.missing()
+    if #miss > 0 then say("Missing: %s - run 'drone setup'", table.concat(miss, ", ")) end
+end
+
+-- ------------------------------------------------------------------ commands
+local function parse(line)
+    local w = {}
+    for t in line:gmatch("%S+") do w[#w + 1] = t end
+    local c = {cmd = w[1]}
+    local n = function(i) return tonumber(w[i]) end
+    if c.cmd == "goto" then c.x, c.y, c.z = n(2), n(3), n(4)
+        if c.x and c.y and not c.z then c.x, c.y, c.z = n(2), nil, n(3) end
+    elseif c.cmd == "fly" then c.x, c.z, c.y = n(2), n(3), n(4)
+    elseif c.cmd == "orbit" then c.x, c.z, c.r, c.y = n(2), n(3), n(4), n(5)
+    elseif c.cmd == "hold" or c.cmd == "hover" then c.x, c.y, c.z = n(2), n(3), n(4)
+    elseif c.cmd == "setdock" then c.x, c.y, c.z, c.belly = n(2), n(3), n(4), n(5)
+    elseif c.cmd == "learn" then c.on = w[2] ~= "off"
+    elseif c.cmd == "bench" then c.what = w[2]
+    end
+    return c
+end
+D.parse = parse
+
+local function runCommand(c, from)
+    local cmd = c.cmd
+    ev("CMD", "%s from %s", textutils.serialise(c, {compact = true}), from)
+    if cmd == "ping" then return true, "pong" end
+    if cmd == "status" then return true, string.format("%s %s", N.mode, N.status) end
+    if cmd == "learn" then D.learn = c.on return true, "learning " .. (c.on and "on" or "off") end
+    if cmd == "save" then saveCfg() return true, "saved" end
+    if cmd == "quit" then
+        if N.mode ~= "DOCKED" and N.mode ~= "KILL" then return false, "not while flying (kill first)" end
+        D.running = false return true, "bye"
+    end
+    if cmd == "bench" then
+        if N.mode ~= "DOCKED" then return false, "bench tests only while docked on the arm" end
+        D.bench = c.what or "props"
+        return true, "bench " .. D.bench .. " queued"
+    end
+    if cmd == "launch" then
+        local miss = hw.missing()
+        if #miss > 0 then return false, "missing: " .. table.concat(miss, ", ") end
+        if not E.s then return false, "no pose (is the drone assembled? cc_sable sublevel)" end
+        hw.armed = true
+    end
+    local ok, msg, extra = N.command(c, E.s)
+    if extra == "save" then saveCfg() end
+    if cmd == "kill" then hw.safe() end
+    return ok, msg
+end
+D.runCommand = runCommand
+
+-- ------------------------------------------------------------------ one control tick
+local function sensorsToMap(s, sens)
+    local m = D.model
+    for role, sd in pairs(m.sensors or {}) do
+        local d = sens[role]
+        if d and type(d) == "number" and d > 0.3 then
+            local p = E.worldOf(sd.pos)
+            local dir = E.worldDir(sd.dir)
+            if p and dir then MAP.hit(V.madd(p, dir, d + 0.5)) end
+        end
+    end
+end
+
+local function connectorWorld(s)
+    local c = D.model.connector
+    if not c then return nil end
+    return E.worldOf(c.pos), E.worldDir(c.dir)
+end
+
+local function rpmHover()
+    return A.rpmFor(A.mass * 11 / 2, 0, (E.s and E.s.pressure) or 1.3)
+end
+
+local function handleRadio(s)
+    for _, it in ipairs(K.poll()) do
+        local m, p = it.msg, it.proto
+        if p == "dr_cmd" and type(m) == "table" then
+            if m.cmd == "ping" then K.heard()
+            else
+                local c = m.line and parse(m.line) or m
+                local ok, msg = runCommand(c, "station")
+                K.ack(m.seq, ok, msg)
+            end
+        elseif p == "cl6_dock" and type(m) == "table" and (m.id == nil or m.id == K.ID) then
+            if m.state == "arm" and m.id == K.ID then
+                D.dockArm = true
+                hw.setConnector(true)
+                ev("DOCKARM", "arm asked for the belly connector")
+            elseif m.state == "disarm" and m.id == K.ID then
+                D.dockArm = false
+                hw.setConnector(false)
+                ev("DOCKARM", "disarm")
+            end
+        end
+    end
+end
+
+local function applyOpen(open)
+    if open.off then
+        if hw.armed then hw.safe() ev("SAFE", "props off") end
+        return
+    end
+    for i = 1, 2 do hw.setProp(i, open.rpm[i] or 0, A.props[i] and A.props[i].axis or {1, 0, 0}) end
+    for i = 1, 2 do hw.setElevon(i, open.el and open.el[i] or 0) end
+end
+
+local function applyCmd(cmd)
+    for i = 1, 2 do hw.setProp(i, cmd.rpm[i], cmd.dir[i]) end
+    for i = 1, 2 do hw.setElevon(i, cmd.el[i]) end
+end
+
+local function logRow(s, cmd, dbg, hs, sens)
+    if not D.fw then
+        D.fw = G.csv("flight", G.FLIGHT_HEADER)
+        ev("DATA", "%s", D.fw.path)
+    end
+    local u = dbg and dbg.u or {}
+    local vc = D.lastRef and D.lastRef.vcmd or {}
+    D.fw.row(os.epoch("utc"), N.mode, s.p[1], s.p[2], s.p[3], s.v[1], s.v[2], s.v[3], s.q[1], s.q[2], s.q[3], s.q[4],
+        s.wb[1], s.wb[2], s.wb[3], s.speed, s.pitch, s.heading, s.belly, s.pressure,
+        vc[1], vc[2], vc[3], dbg and dbg.a[1], dbg and dbg.a[2], dbg and dbg.a[3],
+        dbg and dbg.xd[1], dbg and dbg.xd[2], dbg and dbg.xd[3], dbg and dbg.attErr, dbg and dbg.wc, dbg and dbg.Treq,
+        u[1], u[2], cmd and cmd.rpm[1], cmd and cmd.rpm[2], hs.props[1].rpm, hs.props[2].rpm, u[3], u[4], u[5], u[6], u[7], u[8],
+        hs.elevons[1].angle, hs.elevons[2].angle, hs.props[1].tilt, hs.props[2].tilt, hs.props[1].thrustRead, hs.props[2].thrustRead,
+        A.params.kT, A.params.kA, SID.est.cT, SID.est.cA,
+        sens.fwd_left, sens.fwd_nose, sens.fwd_right, sens.down, hs.connected and 1 or 0, D.tickMs, D.late)
+end
+
+local function telemetry(s, dbg, cmd, hs, sens)
+    local t = {mode = N.mode, status = N.status, ready = N.ready, goal = N.goal, after = N.after,
+        link = K.stationAge(), learn = D.learn, cT = SID.est.cT, cA = SID.est.cA, kT = A.params.kT, kA = A.params.kA,
+        conn = hs.connected, dockArm = D.dockArm, sens = sens, tickMs = D.tickMs, late = D.late,
+        plan = N.planVersion, msgs = D.msgs, home = N.cfg.home, phase = N.phase,
+        vcmd = D.lastRef and D.lastRef.vcmd, amax = D.lastRef and D.lastRef.amax}
+    if s then
+        t.p, t.v, t.q, t.speed, t.pitch, t.heading, t.belly = s.p, s.v, s.q, s.speed, s.pitch, s.heading, s.belly
+        local cp, cd = connectorWorld(s)
+        t.connP, t.connD = cp, cd
+    end
+    if dbg then t.att = dbg.attErr t.wc = dbg.wc t.xd = dbg.xd t.Treq = dbg.Treq end
+    if cmd then t.rpm = cmd.rpm t.el = cmd.el end
+    t.rot = {hs.props[1].rpm, hs.props[2].rpm}
+    t.elm = {hs.elevons[1].angle, hs.elevons[2].angle}
+    K.tele(t)
+end
+
+local function controlTick()
+    local t0 = os.clock()
+    -- 1. pose + last tick's writes, all in this tick
+    local pose
+    local fns = {function()
+        if sublevel then local ok, p = pcall(sublevel.getLogicalPose) pose = ok and p or nil end
+    end}
+    for _, j in ipairs(hw.jobs()) do fns[#fns + 1] = function() pcall(j) end end
+    parallel.waitForAll(table.unpack(fns))
+    if not pose then sleep(0.05) end
+    D.tick = D.tick + 1
+    -- 2. read + estimate
+    local hs = hw.read()
+    local s = E.update(pose, os.clock())
+    local sens = {}
+    for k, v in pairs(hs.sensors) do sens[k] = v end
+    if s and N.mode ~= "DOCKED" then sensorsToMap(s, sens) end
+    -- 3. radio + nav
+    handleRadio(s)
+    N.linkAge = K.stationAge()
+    local ref, open, planChanged = N.step(s, sens, hs, rpmHover())
+    D.lastRef = ref
+    -- the station wants to see the plan
+    if N.planVersion ~= D.sentPlan then
+        D.sentPlan = N.planVersion
+        K.plan({path = N.path, goal = N.goal, from = N.legFrom, alt = N.alt, mode = N.mode})
+    end
+    -- 4. control
+    local cmd, dbg
+    if N.mode == "KILL" then hw.safe()
+    elseif ref and s and s.dt and s.dt > 0 then
+        cmd, dbg = C.update(s, ref, s.dt)
+        applyCmd(cmd)
+        if D.learn then
+            SID.update(s, dbg.u, C.elZero, s.dt)
+            SID.apply(s.dt)
+        end
+    elseif open then
+        applyOpen(open)
+        C.reset()                       -- start the closed loop fresh when it takes over
+        if not open.off and open.rpm then C.initAct(open.rpm[1], open.rpm[2]) end
+    end
+    -- latch report for the arm
+    if hs.connected and not D.latched then
+        D.latched = hs.connected
+        K.docked(hs.connected)
+        ev("LATCHED", "connector to %s", tostring(hs.connected))
+    elseif not hs.connected and D.latched then
+        ev("UNLATCHED", "was %s", tostring(D.latched))
+        D.latched = nil
+    end
+    -- 5. beacon every tick, telemetry 5 Hz, obstacles 1 Hz
+    if s then
+        local cp, cd = connectorWorld(s)
+        K.track(s, cp, cd, s.x, A.mass)
+    end
+    if D.tick % 4 == 0 then telemetry(s, dbg, cmd, hs, sens) end
+    if os.clock() - D.obsT > 1 then D.obsT = os.clock() K.obs(MAP.takeFresh()) end
+    if os.clock() - D.saveT > 30 then D.saveT = os.clock() MAP.save() end
+    -- 6. log
+    if s and N.mode ~= "DOCKED" then logRow(s, cmd, dbg, hs, sens)
+    elseif D.fw and N.mode == "DOCKED" then D.fw.close() D.fw = nil end
+    if N.mode ~= D.lastMode then
+        if N.mode == "DOCKED" and D.lastMode and D.learn and SID.est.n > 100 then saveCfg() end
+        D.lastMode = N.mode
+    end
+    D.tickMs = math.floor((os.clock() - t0) * 1000)
+    if D.tickMs > 60 then D.late = D.late + 1 end
+end
+
+-- ------------------------------------------------------------------ screen + keyboard
+local function draw()
+    local w, h = term.getSize()
+    local cx, cy = term.getCursorPos()
+    term.setCursorPos(1, 1)
+    term.setBackgroundColor(colors.black)
+    local s = E.s
+    local lines = {
+        string.format("DRONE %d  %s  %s", os.getComputerID(), N.mode, N.ready and "READY" or ""),
+        N.status,
+        s and string.format("pos %.1f %.1f %.1f  spd %.1f", s.p[1], s.p[2], s.p[3], s.speed) or "no pose",
+        s and string.format("pitch %.0f hdg %.0f belly %.0f", s.pitch, s.heading, s.belly) or "",
+        string.format("kT %.2f kA %.2f  learn %s", A.params.kT, A.params.kA, D.learn and "on" or "off"),
+        string.format("link %s  tick %sms late %d", K.stationAge() and string.format("%.0fs", K.stationAge()) or "-",
+            tostring(D.tickMs), D.late),
+        hw.state.connected and ("latched: " .. tostring(hw.state.connected)) or "",
+    }
+    for i, m in ipairs(D.msgs) do lines[#lines + 1] = m end
+    for i = 1, h - 1 do
+        term.setCursorPos(1, i)
+        term.clearLine()
+        if lines[i] then term.write(lines[i]:sub(1, w)) end
+    end
+    term.setCursorPos(cx, cy)
+end
+
+local function ui()
+    while D.running do
+        draw()
+        local _, h = term.getSize()
+        term.setCursorPos(1, h)
+        term.clearLine()
+        term.write("> ")
+        local line = read()
+        if line and line:match("%S") then
+            local c = parse(line)
+            local ok, msg = runCommand(c, "keyboard")
+            say("%s %s", ok and "ok:" or "no:", tostring(msg))
+        end
+    end
+end
+
+local function redraw()
+    while D.running do sleep(0.5) draw() end
+end
+
+local function gpsLoop()
+    while D.running do
+        if K.modem and E.s and E.s.speed < 0.3 then
+            local x, y, z = gps.locate(1)
+            if x and E.anchor(x, y, z) then
+                if E.anchorN == 1 or E.anchorN % 20 == 0 then
+                    ev("ANCHOR", "com (model) %s n=%d", V.fmt(E.comModel, 2), E.anchorN)
+                end
+            end
+        end
+        sleep(2)
+    end
+end
+
+local function controlLoop()
+    local bj = hw.bootJobs(64)
+    if #bj > 0 then parallel.waitForAll(table.unpack(bj)) end
+    while D.running do
+        local ok, e = pcall(controlTick)
+        if not ok then
+            ev("ERROR", "%s", tostring(e))
+            say("ERROR %s", tostring(e))
+            -- a broken tick in flight: keep the props at hover and level - better than off
+            if N.mode ~= "DOCKED" and N.mode ~= "KILL" then
+                pcall(function() for i = 1, 2 do hw.setProp(i, rpmHover(), {1, 0, 0}) end end)
+            end
+            sleep(0.05)
+        end
+        if D.bench then
+            local what = D.bench
+            D.bench = nil
+            local bw = G.csv("bench_" .. what, {"note"})
+            local step = function(secs) local t = os.clock() + secs while os.clock() < t do
+                parallel.waitForAll(table.unpack((function() local f = {} for _, j in ipairs(hw.jobs()) do f[#f + 1] = function() pcall(j) end end f[#f + 1] = function() sleep(0.05) end return f end)())) end end
+            local blog = function(fmt, ...) local t = string.format(fmt, ...) ev("BENCH", "%s", t) bw.note(t) say("%s", t) end
+            hw.armed = true
+            local okb, res = pcall(what == "elevons" and SID.benchElevons or SID.benchProps, hw, step, blog)
+            hw.safe()
+            if okb and res then
+                if res.props then for i, r in pairs(res.props) do D.cfg.props[i].sign = r.sign end end
+                if res.elevons then for i, r in pairs(res.elevons) do D.cfg.elevons[i].sign = r.sign end end
+                saveCfg()
+            else blog("bench failed: %s", tostring(res)) end
+            bw.close()
+        end
+    end
+end
+
+-- ------------------------------------------------------------------ setup wizard
+local function setup()
+    local setupW = require("setup")
+    D.cfg = loadCfg()
+    hw.init(D.cfg, function(fmt, ...) print(string.format(fmt, ...)) end)
+    local cfg = setupW.run(hw, D.cfg, dofile("model.lua"))
+    D.cfg = cfg
+    local h = fs.open(CFG_FILE, "w") h.write(textutils.serialise(cfg)) h.close()
+    print("Saved " .. CFG_FILE)
+end
+
+-- ------------------------------------------------------------------ main
+local args = {...}
+if args[1] == "setup" then setup() return end
+boot()
+if args[1] == "bench" then D.bench = args[2] or "props" end
+term.clear()
+ev("START", "mode %s", N.mode)
+local ok, err = pcall(parallel.waitForAny, controlLoop, K.listen, ui, redraw, gpsLoop)
+hw.safe()
+pcall(function() parallel.waitForAll(table.unpack((function() local f = {} for _, j in ipairs(hw.jobs()) do f[#f + 1] = function() pcall(j) end end return f end)())) end)
+MAP.save()
+if not ok then ev("FATAL", "%s", tostring(err)) G.flush() error(err, 0) end
+ev("EXIT", "")
+G.close()

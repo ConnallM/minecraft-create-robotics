@@ -12,3 +12,10 @@ __pycache__/
 
 # macOS
 .DS_Store
+
+# drone-v1 per-machine files
+drone-v1/deploy.ids
+drone.cfg
+station.cfg
+map.dat
+*.log

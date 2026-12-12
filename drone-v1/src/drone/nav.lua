@@ -1,0 +1,394 @@
+-- nav.lua: what the drone is doing, and the velocity it wants (for ctl).
+--
+-- Modes
+--   DOCKED      on the arm, props stopped, connector holding
+--   PRELAUNCH   on the arm, props spun up open-loop to hover thrust; "ready" once they are
+--   LAUNCH      the arm let go: fly clear of it (away from the belly, up), then the mission
+--   HOLD        hover at a point (belly heading kept)
+--   GOTO        to a point: short hops hover across; long ones climb, cruise the route, slow down
+--   ORBIT       circle a point
+--   RTH         back to the dock approach point, then DOCKHOLD
+--   DOCKHOLD    hover at the dock point, belly toward the arm, stock still: the arm comes to it
+--   LATCHED     the arm's connector has us: thrust ramps down open-loop, then DOCKED
+--   DESCEND     straight down slowly (emergency)
+--   KILL        everything off
+-- Failsafes: station silent for LINK_LOST s while flying -> RTH; something close ahead in
+-- cruise -> climb (and stop if very close); too low over ground in cruise -> climb.
+local V = require("vec")
+local N = {}
+
+N.P = {
+    hopMax = 40,            -- blocks: shorter moves are flown in hover
+    vHover = 5,             -- b/s hover translation speed
+    vCruise = 20,           -- b/s
+    cruiseAltMin = 0,       -- set from cfg (absolute y)
+    climbRate = 3,          -- b/s vertical
+    decel = 2.5,            -- b/s^2 planned slow-down in cruise
+    arrive = 0.6,           -- blocks: "there" in hover
+    orbitR = 24,
+    vfK = 0.08,             -- vector field: approach gain (1/blocks)
+    vfInf = math.rad(60),   -- ...and the largest cut-in angle
+    turnR = 20,             -- blocks: switch legs this far before the corner
+    launchClear = 8,        -- blocks away from the arm after release
+    linkLost = 10,          -- s
+    ttcClimb = 3.0,         -- s to contact ahead: climb
+    ttcStop = 1.5,          -- s: stop and climb
+    aglMin = 8,             -- blocks above ground in cruise
+    dockTol = 0.25,         -- blocks / (b/s): "holding still" for the arm
+    spinDown = 3.0,         -- s to ramp thrust to zero once latched
+}
+
+N.mode = "DOCKED"
+N.t0 = 0
+N.goal = nil                -- {x, y, z}
+N.after = nil               -- what to do on arrival: "HOLD" | "ORBIT" | "DOCKHOLD"
+N.path = nil                -- list of waypoints (cruise)
+N.leg = 1
+N.phase = nil               -- GOTO sub-phase: "climb" | "cruise" | "approach" | "hop"
+N.holdP = nil
+N.holdBelly = nil
+N.orbit = nil               -- {c = {x,y,z}, r, dir}
+N.cfg = nil
+N.ready = false             -- PRELAUNCH: props at speed / DOCKHOLD: steady
+N.status = ""
+N.planVersion = 0
+
+local log = function() end
+local MAP = nil
+
+function N.init(cfg, logger, map)
+    N.cfg = cfg
+    log = logger or log
+    MAP = map
+    for k, v in pairs(cfg.nav or {}) do N.P[k] = v end
+end
+
+local function setMode(m, why)
+    if m ~= N.mode then
+        log("MODE", "%s -> %s%s", N.mode, m, why and (" (" .. why .. ")") or "")
+        N.mode, N.t0, N.ready = m, os.clock(), false
+    end
+end
+N.setMode = setMode
+
+local function horiz(a) return {a[1], 0, a[3]} end
+local function hdist(a, b) local dx, dz = b[1] - a[1], b[3] - a[3] return math.sqrt(dx * dx + dz * dz) end
+local function compassOf(v) return (math.deg(math.atan2(v[1], -v[3])) + 360) % 360 end
+local function compassVec(deg) local r = math.rad(deg) return {math.sin(r), 0, -math.cos(r)} end
+
+-- ------------------------------------------------------------------ commands
+-- returns ok, message
+function N.command(c, s)
+    local cmd = c.cmd
+    local here = s and s.p
+    if cmd == "kill" then setMode("KILL", "command") return true, "killed" end
+    if cmd == "hold" or cmd == "hover" then
+        if not here then return false, "no position" end
+        N.holdP = c.x and {c.x, c.y or here[2], c.z} or V.copy(here)
+        N.holdBelly = c.belly or (s and s.belly)
+        setMode("HOLD", "command")
+        return true, string.format("holding at %.0f %.0f %.0f", N.holdP[1], N.holdP[2], N.holdP[3])
+    end
+    if cmd == "goto" or cmd == "fly" or cmd == "orbit" then
+        if not (c.x and c.z) then return false, "need x z" end
+        if N.mode == "DOCKED" or N.mode == "PRELAUNCH" or N.mode == "LATCHED" then
+            -- remembered: flown after launch
+            N.goal = {c.x, c.y, c.z}
+            N.after = cmd == "orbit" and "ORBIT" or "HOLD"
+            N.orbitR = c.r
+            return true, "will go after launch"
+        end
+        N.goal = {c.x, c.y, c.z}
+        N.after = cmd == "orbit" and "ORBIT" or "HOLD"
+        N.orbitR = c.r
+        if cmd == "orbit" and here then
+            -- fly to the nearest point on the circle, then go round
+            local r = c.r or N.P.orbitR
+            N.orbitC = {c.x, c.y or here[2], c.z}
+            local d = V.unit(horiz(V.sub(here, N.orbitC)), {1, 0, 0})
+            N.goal = {c.x + d[1] * r, c.y, c.z + d[3] * r}
+        end
+        N.path, N.phase = nil, nil
+        setMode("GOTO", cmd)
+        return true, string.format("going to %.0f %s %.0f", c.x, c.y and string.format("%.0f", c.y) or "auto", c.z)
+    end
+    if cmd == "rth" or cmd == "home" or cmd == "abort" or cmd == "dock" then
+        local d = N.cfg.home and N.cfg.home.dock
+        if not d then return false, "no dock point set (setdock)" end
+        if N.mode == "DOCKED" then return false, "already docked" end
+        -- come in from the side away from the arm: the approach point is in front of the
+        -- belly's opposite (the arm reaches out on the belly side)
+        local bv = compassVec(N.cfg.home.belly or 0)
+        N.goal = {d[1] - bv[1] * 12, d[2], d[3] - bv[3] * 12}
+        N.after = "DOCKHOLD"
+        N.path, N.phase = nil, nil
+        setMode("GOTO", cmd)
+        return true, "returning to the dock point"
+    end
+    if cmd == "launch" then
+        if N.mode ~= "DOCKED" then return false, "not docked (" .. N.mode .. ")" end
+        setMode("PRELAUNCH", "command")
+        return true, "spinning up"
+    end
+    if cmd == "descend" then setMode("DESCEND", "command") return true, "descending" end
+    if cmd == "setdock" then
+        if not (s and here) then return false, "no position" end
+        N.cfg.home = N.cfg.home or {}
+        N.cfg.home.dock = c.x and {c.x, c.y, c.z} or V.copy(here)
+        N.cfg.home.belly = c.belly or s.belly
+        return true, string.format("dock point %.1f %.1f %.1f belly %.0f", N.cfg.home.dock[1], N.cfg.home.dock[2],
+            N.cfg.home.dock[3], N.cfg.home.belly), "save"
+    end
+    if cmd == "docked" then setMode("DOCKED", "told") return true, "marked docked" end
+    return false, "unknown command " .. tostring(cmd)
+end
+
+-- ------------------------------------------------------------------ guidance helpers
+local function hoverTo(s, target, belly, vmax)
+    local d = V.sub(target, s.p)
+    local dist = V.len(d)
+    -- slow down in time: v = sqrt(2 a d), and proportional near the end
+    local v = math.min(vmax or N.P.vHover, math.sqrt(2 * 2.0 * dist), 0.9 * dist)
+    local vc = dist > 1e-3 and V.scale(d, v / dist) or {0, 0, 0}
+    vc[2] = V.clamp(vc[2], -N.P.climbRate, N.P.climbRate)
+    return {vcmd = vc, belly = belly, hold = dist < 3, target = target}
+end
+
+-- straight leg a -> b at cruise: vector field + altitude hold + speed for the slow-down
+local function legField(s, a, b, alt, vmax)
+    local t = horiz(V.sub(b, a))
+    local L = V.len(t)
+    if L < 1e-3 then return {0, 0, 0}, 0 end
+    t = V.scale(t, 1 / L)
+    local n = {-t[3], 0, t[1]}                        -- left of the track
+    local r = horiz(V.sub(s.p, a))
+    local along = V.dot(r, t)
+    local e = V.dot(r, n)                             -- + = left of track
+    local chi = -N.P.vfInf * (2 / math.pi) * math.atan(N.P.vfK * e)
+    local dir = V.add(V.scale(t, math.cos(chi)), V.scale(n, math.sin(chi)))
+    local vy = V.clamp(0.5 * (alt - s.p[2]), -N.P.climbRate, N.P.climbRate)
+    return {dir[1] * vmax, vy, dir[3] * vmax}, L - along
+end
+
+-- forward look (cruise): optical sensors -> time to contact; returns extra climb, speed cap
+local function lookAhead(s, sens)
+    if not sens or s.speed < 3 then return 0, nil end
+    local nearest = nil
+    for _, k in ipairs({"fwd_left", "fwd_nose", "fwd_right"}) do
+        local d = sens[k]
+        if d and (not nearest or d < nearest) then nearest = d end
+    end
+    local climb, cap = 0, nil
+    if nearest then
+        local ttc = nearest / math.max(s.speed, 1)
+        if ttc < N.P.ttcStop then climb, cap = N.P.climbRate, 0
+        elseif ttc < N.P.ttcClimb then climb, cap = N.P.climbRate, N.P.vCruise * 0.6 end
+        if climb > 0 then N.status = string.format("obstacle %.0f ahead (%.1fs)", nearest, ttc) end
+    end
+    local dn = sens.down
+    if dn and dn < N.P.aglMin and s.pitch < 45 then
+        climb = math.max(climb, N.P.climbRate)
+        N.status = string.format("low: %.0f above ground", dn)
+    end
+    return climb, cap
+end
+
+-- ------------------------------------------------------------------ the step
+-- s = est state, sens = optical distances by role (false = clear), hwS = hw.state,
+-- returns ref (closed loop) or nil, open = {rpm, el} (open loop) and planChanged
+function N.step(s, sens, hwS, rpmHover)
+    local P = N.P
+    local m = N.mode
+    local connected = hwS and hwS.connected
+    N.status = ""
+
+    -- failsafe: lost the station while flying
+    local flying = (m == "LAUNCH" or m == "HOLD" or m == "GOTO" or m == "ORBIT" or m == "DESCEND")
+    if flying and N.linkAge and N.linkAge > P.linkLost and N.after ~= "DOCKHOLD" and N.cfg.home and N.cfg.home.dock then
+        log("FAILSAFE", "station silent %.0fs - returning", N.linkAge)
+        N.command({cmd = "rth"}, s)
+        m = N.mode
+    end
+
+    if m == "DOCKED" or m == "KILL" then return nil, {rpm = {0, 0}, el = {0, 0}, off = true} end
+
+    if m == "PRELAUNCH" then
+        -- the arm holds us nose-up: spin to hover thrust open-loop, report ready
+        local el = os.clock() - N.t0
+        local frac = V.clamp(el / 3, 0, 1)
+        local r = rpmHover * frac
+        local rot1 = hwS and hwS.props[1].rpm or r
+        local rot2 = hwS and hwS.props[2].rpm or r
+        N.ready = frac >= 1 and math.abs(math.abs(rot1) - r) < 3 and math.abs(math.abs(rot2) - r) < 3
+        N.status = N.ready and "ready - release me" or string.format("spinning up %.0f%%", frac * 100)
+        if not connected and el > 1 and s then
+            log("LAUNCH", "released at %.1f %.1f %.1f", s.p[1], s.p[2], s.p[3])
+            N.launchFrom = V.copy(s.p)
+            N.launchAway = V.scale(V.unit(horiz(V.scale(s.y, 1)), {0, 0, 0}), 1)   -- dorsal = away from the arm
+            setMode("LAUNCH", "released")
+        else
+            return nil, {rpm = {r, r}, el = {0, 0}}
+        end
+        m = N.mode
+    end
+
+    if m == "LATCHED" then
+        local f = 1 - V.clamp((os.clock() - N.t0) / P.spinDown, 0, 1)
+        if f <= 0 then setMode("DOCKED", "spun down") return nil, {rpm = {0, 0}, el = {0, 0}, off = true} end
+        N.status = string.format("latched, thrust %.0f%%", f * 100)
+        return nil, {rpm = {rpmHover * f, rpmHover * f}, el = {0, 0}}
+    end
+
+    if not s then return nil, {rpm = {0, 0}, el = {0, 0}} end
+
+    -- latched by the arm while hovering for it
+    if connected and (m == "DOCKHOLD" or m == "HOLD") then
+        log("LATCH", "connector holds %s", tostring(connected))
+        setMode("LATCHED", "connector")
+        return nil, {rpm = {rpmHover, rpmHover}, el = {0, 0}}
+    end
+
+    if m == "LAUNCH" then
+        local tgt = V.add(V.add(N.launchFrom, V.scale(N.launchAway, P.launchClear)), {0, 4, 0})
+        local ref = hoverTo(s, tgt, s.belly, 3)
+        if V.dist(s.p, tgt) < 1.0 then
+            if N.goal then N.path, N.phase = nil, nil setMode("GOTO", "launched")
+            else N.holdP, N.holdBelly = V.copy(s.p), s.belly setMode("HOLD", "launched") end
+        end
+        N.status = "clearing the arm"
+        return ref
+    end
+
+    if m == "HOLD" then
+        N.holdP = N.holdP or V.copy(s.p)
+        local ref = hoverTo(s, N.holdP, N.holdBelly)
+        N.status = string.format("hold %.1f off", V.dist(s.p, N.holdP))
+        return ref
+    end
+
+    if m == "DESCEND" then
+        N.status = "descending"
+        return {vcmd = {0, -1.0, 0}, belly = s.belly}
+    end
+
+    if m == "DOCKHOLD" then
+        local d = N.cfg.home.dock
+        local ref = hoverTo(s, d, N.cfg.home.belly, 2)
+        ref.amax = 3
+        local off = V.dist(s.p, d)
+        N.ready = off < P.dockTol and s.speed < P.dockTol
+        N.status = string.format("dock hold %.2f off %.2f b/s%s", off, s.speed, N.ready and " - steady" or "")
+        return ref
+    end
+
+    if m == "ORBIT" then
+        local o = N.orbit
+        local r = horiz(V.sub(s.p, o.c))
+        local rl = V.len(r)
+        local radial = rl > 1e-3 and V.scale(r, 1 / rl) or {1, 0, 0}
+        local tang = {-radial[3] * o.dir, 0, radial[1] * o.dir}
+        local spd = math.min(P.vCruise, math.sqrt(4 * o.r))      -- ~4 b/s^2 sideways
+        local corr = V.clamp((o.r - rl) * 0.15, -0.8, 0.8)
+        local dir = V.unit(V.add(tang, V.scale(radial, corr)))
+        local vy = V.clamp(0.5 * (o.c[2] - s.p[2]), -P.climbRate, P.climbRate)
+        local climb, cap = lookAhead(s, sens)
+        if cap then spd = math.min(spd, cap) end
+        N.status = string.format("orbit r=%.0f (%.0f)", o.r, rl)
+        return {vcmd = {dir[1] * spd, vy + climb, dir[3] * spd}, belly = s.belly,
+                aff = V.scale(radial, -spd * spd / math.max(o.r, 1))}
+    end
+
+    if m == "GOTO" then
+        local g = N.goal
+        local gy = g[2]
+        local dist = hdist(s.p, g)
+        local changed = false
+        if not N.phase then
+            if dist < P.hopMax then
+                N.phase = "hop"
+            else
+                local alt = MAP and MAP.cruiseAlt(s.p, g, math.max(P.cruiseAltMin, s.p[2], gy or -1e9)) or math.max(P.cruiseAltMin, s.p[2])
+                local path, how = nil, "direct"
+                if MAP then path, how = MAP.route(s.p, g, alt) end
+                if not path then
+                    log("PLAN", "%s - climbing 16 and going straight", tostring(how))
+                    alt = alt + 16
+                    path = {{g[1], alt, g[3]}}
+                end
+                N.path, N.leg, N.alt = path, 1, alt
+                N.legFrom = {s.p[1], alt, s.p[3]}
+                N.phase = "climb"
+                changed = true
+                N.planVersion = N.planVersion + 1
+                log("PLAN", "%s alt=%.0f legs=%d dist=%.0f", how, alt, #path, dist)
+            end
+        end
+        if N.phase == "hop" then
+            local tgt = {g[1], gy or s.p[2], g[3]}
+            local ref = hoverTo(s, tgt, s.belly, P.vHover)
+            if V.dist(s.p, tgt) < P.arrive and s.speed < 0.5 then N.arrived(s, tgt) end
+            N.status = string.format("hop %.0f to go", V.dist(s.p, tgt))
+            return ref, nil, changed
+        end
+        if N.phase == "climb" then
+            local tgt = {s.p[1], N.alt, s.p[3]}
+            N.climbFrom = N.climbFrom or V.copy(s.p)
+            local ref = hoverTo(s, {N.climbFrom[1], N.alt, N.climbFrom[3]}, s.belly, P.climbRate)
+            if math.abs(s.p[2] - N.alt) < 2 then N.phase, N.climbFrom = "cruise", nil N.legFrom = {s.p[1], N.alt, s.p[3]} end
+            N.status = string.format("climbing to %.0f", N.alt)
+            return ref, nil, changed
+        end
+        if N.phase == "cruise" then
+            local a = N.leg == 1 and N.legFrom or N.path[N.leg - 1]
+            local b = N.path[N.leg]
+            local last = N.leg == #N.path
+            local endY = last and (gy or N.alt) or N.alt
+            -- remaining distance to the goal along the route
+            local rem = hdist(s.p, b)
+            for i = N.leg + 1, #N.path do rem = rem + hdist(N.path[i - 1], N.path[i]) end
+            local vmax = P.vCruise
+            local stopD = rem - 6
+            vmax = math.min(vmax, math.sqrt(2 * P.decel * math.max(stopD, 0)) + 2)
+            local climb, cap = lookAhead(s, sens)
+            if cap then vmax = math.min(vmax, cap) end
+            if climb > 0 then N.alt = math.max(N.alt, s.p[2] + 4) end
+            local vc, toGo = legField(s, a, b, N.alt, vmax)
+            vc[2] = vc[2] + climb
+            if not last and toGo < P.turnR then N.leg = N.leg + 1 end
+            if last and (rem < 8 or (vmax < 4 and rem < 20)) then
+                N.phase = "approach"
+                -- a tail-sitter slows down belly-first: keep the belly where it is pointing now
+                N.apBelly = s.speed > 2 and compassOf(s.v) or s.belly
+            end
+            N.status = string.format("cruise leg %d/%d, %.0f to go at %.0f", N.leg, #N.path, rem, vmax)
+            return {vcmd = vc, belly = s.belly}, nil, changed
+        end
+        if N.phase == "approach" then
+            local tgt = {g[1], gy or N.alt, g[3]}
+            local nearEnd = V.dist(s.p, tgt) < 6 and s.speed < 3
+            local belly = (N.after == "DOCKHOLD" and nearEnd) and N.cfg.home.belly or (N.apBelly or s.belly)
+            local ref = hoverTo(s, tgt, belly, P.vHover)
+            if V.dist(s.p, tgt) < P.arrive and s.speed < 0.5 then N.arrived(s, tgt) end
+            N.status = string.format("approach %.1f to go", V.dist(s.p, tgt))
+            return ref, nil, changed
+        end
+    end
+    return {vcmd = {0, 0, 0}, belly = s.belly}
+end
+
+function N.arrived(s, at)
+    log("ARRIVE", "%.1f %.1f %.1f next=%s", at[1], at[2], at[3], tostring(N.after))
+    if N.after == "ORBIT" then
+        local c = N.orbitC or at
+        N.orbit = {c = {c[1], at[2], c[3]}, r = N.orbitR or N.P.orbitR, dir = 1}
+        setMode("ORBIT", "arrived")
+    elseif N.after == "DOCKHOLD" then
+        setMode("DOCKHOLD", "arrived")
+    else
+        N.holdP, N.holdBelly = V.copy(at), s.belly
+        setMode("HOLD", "arrived")
+    end
+    N.path, N.phase = nil, nil
+end
+
+return N

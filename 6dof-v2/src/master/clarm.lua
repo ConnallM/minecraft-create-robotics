@@ -753,7 +753,8 @@ local HELP_MAIN = {
     {"ride tip|face [speed]", W_, "stand on it and ride"},
     {"dance", W_, "jukebox dance"},
     {"ferry [station]", W_, "platform-to-platform rides"},
-    {"dock cube|ship [tow X Y Z]", W_, "dock (and tow)"},
+    {"dock cube|ship|drone [tow X Y Z|keep]", W_, "dock (and tow)"},
+    {"release", W_, "let go of a kept dock"},
     {"demo", W_, "every joint + accuracy"},
     {"touch x y z", W_, "touch any block"},
     {"MOVE", colors.yellow},
@@ -777,7 +778,8 @@ local HELP_ALL = {
     {"points check  trace <shape> [hover] [speed] [check]", W_},
     {"ride tip|face [speed]  dance [beats]", W_},
     {"ferry [station] [speed]", W_, "speed 0.5-6, Q stops"},
-    {"dock cube|ship [gap] [nocal] [tow X Y Z]", W_},
+    {"dock cube|ship|drone [gap] [nocal|cal] [keep] [tow X Y Z]", W_},
+    {" keep: hold on until release (station: cl6_cmd)", W_},
     {" tow: [free] [speed S] [nohull]  free=may tilt", W_},
     {"space bar = emergency stop during a move", colors.lightGray},
 }
@@ -963,7 +965,7 @@ local function runCommand(line, fromRemote)
         local cmd = w[1]
         local n = tonumber(w[2])
         local MOVING = {j = 1, jr = 1, pose = 1, test = 1, demo = 1, ident = 1, spin = 1, points = 1, trace = 1,
-            dance = 1, dock = 1, follow = 1, ferry = 1, ride = 1, touch = 1, ring = 1, rep = 1}
+            dance = 1, dock = 1, follow = 1, ferry = 1, ride = 1, touch = 1, ring = 1, rep = 1, release = 1}
         local movesBefore = moveCount
         if MOVING[cmd] and folded(angles) then          -- resting: unfold, then do the job
             say("Coming out of rest first")
@@ -1066,6 +1068,8 @@ local function runCommand(line, fromRemote)
             while i <= #w do
                 local a = w[i]:lower()
                 if a == "nocal" then o.nocal = true
+                elseif a == "cal" then o.cal = true
+                elseif a == "keep" then o.keep = true
                 elseif a == "free" or a == "unlock" then o.free = true
                 elseif a == "nohull" then o.nohull = true
                 elseif a == "tow" then o.tow = {w[i + 1], w[i + 2], w[i + 3]} i = i + 3
@@ -1075,7 +1079,12 @@ local function runCommand(line, fromRemote)
                 i = i + 1
             end
             if o.tow and not (o.tow[1] and o.tow[2] and o.tow[3]) then err("dock ... tow X Y Z  (~ = relative, e.g. tow ~3 ~ ~)") return end
+            -- the drone spins down once latched: don't shake it with the dynamics calibration
+            if (w[2] or ""):lower() == "drone" and not o.cal then o.nocal = true end
             cdock.dock(w[2], gap, o)
+        elseif cmd == "release" then
+            if not (cdock.holding or cdock.kept) then warn("Nothing held (dock ... keep holds on).") end
+            cdock.release()
         elseif cmd == "ferry" then
             -- ferry [start station] [speed]
             local start, speed
@@ -1250,7 +1259,55 @@ local function leakWatch()
     end
 end
 
-local ok, fatal = pcall(parallel.waitForAny, repl, leakWatch, remoteWatch, ui.ticker)
+-- Commands over the radio from the drone station (drone-v1): cl6_cmd {line, seq}
+-- runs like a typed command (every check applies) and answers cl6_status
+-- {seq, ok, msg}, then {seq, done, ok, msg} when it ends. "stop" stops the running
+-- task (as Q would); "release" while `dock ... keep` holds is answered by cdock.
+-- m.drone (optional) = the drone's computer id, for `dock drone` without drone.id.
+local function netWatch()
+    while true do
+        local id, m = rednet.receive(P .. "cmd", 1)
+        if id and type(m) == "table" and type(m.line) == "string" then
+            local line = m.line
+            local cmd = line:match("^%s*(%S+)")
+            LOG("NCMD from %d: %s", id, line)
+            if type(m.drone) == "number" then cdock.TARGETS.drone = m.drone end
+            local function reply(ok, msg)
+                rednet.send(id, {seq = m.seq, ok = ok, msg = msg, busy = busy}, P .. "status")
+            end
+            if cdock.holding and (cmd == "stop" or cmd == "release") then
+                -- a kept dock is running: cdock's keepHold hears this message itself and answers
+            elseif cmd == "stop" then os.queueEvent("key", keys.q) reply(true, "stopping")
+            elseif busy then reply(false, "busy")
+            else
+                reply(true, "running")
+                busy = true
+                if cmd ~= "help" then ui.clear() ui.task("(station) " .. line) end
+                local ok2, r = pcall(runCommand, line, true)
+                busy = false
+                if not ok2 then
+                    powerOff()
+                    err("Station command failed: " .. tostring(r) .. " - master power off")
+                    LOG("NERR %s", tostring(r))
+                end
+                if cmd ~= "help" then ui.idle() end
+                rednet.send(id, {seq = m.seq, done = true, ok = ok2, msg = ok2 and "done" or tostring(r)}, P .. "status")
+            end
+        end
+    end
+end
+
+-- Once a second: cl6_status {busy, holding, powered} so the station can follow
+-- (its own coroutine: netWatch is blocked while it runs a station command).
+local function statusBeat()
+    while true do
+        local h = cdock.holding or cdock.kept
+        rednet.broadcast({beat = true, busy = busy, holding = h and h.id, powered = powered}, P .. "status")
+        sleep(1)
+    end
+end
+
+local ok, fatal = pcall(parallel.waitForAny, repl, leakWatch, remoteWatch, netWatch, statusBeat, ui.ticker)
 powerOff()
 ui.shutdown()
 _G.print("clarm stopped - master power OFF")

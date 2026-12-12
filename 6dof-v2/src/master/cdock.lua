@@ -71,8 +71,10 @@ M.CAL_DEG    = 2      -- deg: the step each joint makes when measuring the arm's
 M.PROFILE_DIR = "shipdyn"
 M.APPROACH  = 2       -- blocks a planned (big) move stops short of the dock; streaming does the rest
 -- Dock targets by name: cube = the original test beacon (one connector, from
--- the V1 arm), ship = the airship (computer 91: a connector on each side).
+-- the V1 arm), ship = the airship (computer 91: a connector on each side),
+-- drone = the drone-v1 flight computer (its id in drone.id on this computer).
 M.TARGETS   = {cube = 65, ship = 91}
+M.holding = nil       -- {id, t} while `dock ... keep` holds a latched target
 
 -- Sides of the end computer (computer 90 faces west in the build) as vectors in
 -- the arm's body frame (= world at home). "top" is the tool axis.
@@ -96,6 +98,12 @@ local function task(t) C.ui.task(t) end
 
 function M.init(ctx)
     C = ctx
+    if fs.exists("drone.id") then
+        local h = fs.open("drone.id", "r")
+        local id = h and tonumber((h.readAll() or ""):match("%d+"))
+        if h then h.close() end
+        if id then M.TARGETS.drone = id end
+    end
     kin, ik = ctx.kin, ctx.ik
     pcall(function()
         local j1, j2 = ik.toWorld(kin.model.joints[1].pivot), ik.toWorld(kin.model.joints[2].pivot)
@@ -336,6 +344,28 @@ local function stepToward(qs, vs, qT, dt)
         if math.abs(qT[j] - nq[j]) > 0.05 then done = false end
     end
     return nq, nv, done
+end
+
+-- Let go of a target left attached by `dock ... keep` + q (outside the dock loop):
+-- unpower both connectors, wait for them to retract, back the arm out along its connector.
+function M.release()
+    if M.holding then os.queueEvent("cl6_release") return true end      -- the dock loop does it
+    local id = M.kept and M.kept.id
+    rednet.broadcast({state = "disarm", id = id}, C.P .. "dock")
+    rednet.broadcast({state = "disarm", id = "ee"}, C.P .. "dock")
+    M.kept = nil
+    sleep(1.5)
+    if not C.isPowered() and not C.powerOn() then return false end
+    C.sync(1)
+    local q0 = {}
+    for j = 1, 6 do
+        if C.angles[j] == nil then C.err("J" .. j .. " didn't report its angle") return false end
+        q0[j] = C.angles[j]
+    end
+    local _, f = connCentre(q0)
+    local home = ctow.leave(q0, f, function() end)
+    C.LOG("DOCK release home=%s", tostring(home))
+    return home
 end
 
 -- ---------- the dock loop ----------
@@ -638,6 +668,44 @@ function M.dock(target, gap, opts)
         M.towFinished = ok and "towed" or "tow-failed"
     end
 
+    -- keep: hold the latched target (both connectors stay powered) until a release
+    -- (`release` typed or from the station: event cl6_release) or q (q leaves it attached)
+    local function keepHold(via)
+        status(string.format("DOCKED - holding the %s until 'release' (q leaves it attached) | docks %d", nameOf(beaconId), docks))
+        C.LOG("DOCK keep via=%s", via)
+        dw.note("keep: holding until release")
+        M.holding = {id = beaconId, t = os.clock()}
+        while true do
+            local e, a, b, proto = os.pullEvent()
+            -- the station's netWatch is busy running this dock, so its radio
+            -- release/stop arrives here directly
+            if e == "rednet_message" and proto == C.P .. "cmd" and type(b) == "table" then
+                local cmd = type(b.line) == "string" and b.line:match("^%s*(%S+)")
+                if cmd == "release" then
+                    rednet.send(a, {seq = b.seq, ok = true, msg = "releasing"}, C.P .. "status")
+                    e = "cl6_release"
+                elseif cmd == "stop" then
+                    rednet.send(a, {seq = b.seq, ok = true, msg = "stopping (kept attached)"}, C.P .. "status")
+                    e, a = "key", keys.q
+                end
+            end
+            if e == "key" and a == keys.q then M.towFinished = "kept" break
+            elseif e == "cl6_release" then
+                letGo()
+                if not C.isPowered() then M.towFinished = "fault" break end
+                C.sync(1)
+                local q0 = {}
+                for j = 1, 6 do q0[j] = C.angles[j] and (qs[j] + sd(qs[j], C.angles[j])) or qs[j] end
+                local _, f = connCentre(q0)
+                local home = ctow.leave(q0, f, function(t) dw.note(t) end)
+                C.good("Let go of the " .. nameOf(beaconId) .. (home and " and backed out." or " (stopped short of backing out)."))
+                M.towFinished = "released"
+                break
+            end
+        end
+        M.holding = nil
+    end
+
     -- freeze, hold, release, wait for the ship to move away
     local function dockCycle(via, dist)
         streamOff(true)
@@ -677,6 +745,10 @@ function M.dock(target, gap, opts)
         end
         if opts.tow then
             towAndLeave(via)
+            return
+        end
+        if opts.keep then
+            keepHold(via)
             return
         end
         status(string.format("DOCKED - holding %ds | docks %d", M.HOLD, docks))
@@ -989,8 +1061,14 @@ function M.dock(target, gap, opts)
         end
         streamOff(true)
     end
-    rednet.broadcast({state = "disarm", id = beaconId}, C.P .. "dock")
-    rednet.broadcast({state = "disarm", id = "ee"}, C.P .. "dock")
+    if why == "kept" then
+        -- still holding: both connectors stay powered; `release` lets go later
+        M.kept = {id = beaconId, t = os.clock()}
+        C.say("Still attached to the " .. nameOf(beaconId) .. " - type release to let go.")
+    else
+        rednet.broadcast({state = "disarm", id = beaconId}, C.P .. "dock")
+        rednet.broadcast({state = "disarm", id = "ee"}, C.P .. "dock")
+    end
     C.LOG("DOCK end why=%s docks=%d", tostring(why), docks)
     dw.note(string.format("end why=%s docks=%d", tostring(why), docks))
     dw.close()

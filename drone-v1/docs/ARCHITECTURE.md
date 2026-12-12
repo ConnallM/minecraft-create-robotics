@@ -1,4 +1,8 @@
-# drone-v1: architecture (design phase)
+# drone-v1: architecture
+
+> **Status (2026-12-11):** first airframe pass (`schematics/flying_wing.nbt`) reviewed;
+> flight software, station and arm-side docking written and passing the offline sims.
+> Section 11 records what was built and what changed from the plan below.
 
 A tail-sitter winged drone that is **launched and caught by the 6dof-v2 arm**
 (the arm acts as the dock, like Skydio's Lightrunner and Megadock). The drone
@@ -61,9 +65,13 @@ What that means for the design:
   airflow scaling **falls to zero as the airspeed along the axis reaches the
   prop's airflow speed**. Each RPM therefore has a top speed, and cruise speed
   is limited by max RPM.
-- The prop's rotation speed eases toward the shaft speed by 15 % per tick
-  (time constant ≈ 6 ticks ≈ 0.3 s) [test: confirm thrust follows that eased
-  speed]. That 0.3 s lag is what limits hover attitude control.
+- **Exact formula (from the bytecode)** for a propeller bearing with n sail
+  blades: `T = 0.2·n^1.5 · rpm · p · clamp(1 − v_axial / (0.05·√n·rpm), 0, 1)`.
+  8 blades: kT = 4.525, airflow 0.1414 b/s per rpm. Hover needs only ~60 rpm;
+  256 rpm gives ~1700 thrust per prop. `aero.lua` uses this form.
+- The prop's rotation speed eases toward the shaft speed by **0.4/√n per tick**
+  (≈ 0.14 for 8 blades, time constant ≈ 7 ticks). The controller inverts this lag
+  dead-beat (`ctl.lua`, `lag_inv`).
 
 ### 1.3 Consequence: two fixed props cannot hold a hover
 
@@ -192,6 +200,14 @@ exactly once it's assembled [mod], so we measure them and don't guess.
   the ballast that sets this.
 - **Connector at the COM chord station,** so the arm holds the drone with
   minimum twisting moment.
+- **Measured requirement (flight sim, 2026-12-11):** the windmill sails' lift
+  ignores angle of attack, so the usual static-margin rule doesn't apply. With
+  the first-pass airframe every scenario passes only when the **COM x is within
+  ±0.15 of the lifting sails' centroid** (x ≈ −1.62 from the computer) and **COM
+  y is within ±0.1 of the prop axles**. At x −1.3 cruise and turns fail; at −2.0
+  the cruise turn fails; with y 0.29 below the axles the hover diverges (thrust
+  pitches the drone and uses up the gyro tilt). `tools/dronemodel.py` prints
+  this check for every schematic.
 
 ### 2.3 Thrust requirement
 
@@ -493,3 +509,77 @@ Decided (2026-12-11):
 
 Open:
 - Computer ids for the drone and the station (the next free after 122).
+
+---
+
+## 11. As built: first pass (`flying_wing.nbt`) and the software
+
+### 11.1 Airframe review (tools/dronemodel.py)
+
+Mass ~65, 39 windmill wing sails (level cruise ~26–32 b/s, the wing is small),
+two 8-blade gyro propeller bearings (layout B), two elevons of 8 symmetric
+sails each on bearings, 4 optical sensors (left, nose, right, belly), springs,
+clutches and relays, one docking connector. To fix before flying:
+
+1. **Add an ender/wireless modem**: nothing works without one (radio, GPS).
+2. **Move the COM** ~0.75 blocks aft (to x ≈ −1.6) and ~0.29 up (onto the prop
+   axles), section 2.2. This is the one that decides whether it flies.
+3. **Elevon sails face forward** (an air brake at bearing 0, and the spring
+   failsafe returns them to the brake). Lay them flat, trailing. The software
+   copes either way (`elevonZeros()` reads the model) but drag is huge.
+4. **The connector has nothing to power it** and an optical sensor touches it
+   (its redstone can extend the connector). Give it its own relay; move the
+   sensor one block.
+5. No fins (yaw stability in cruise), no tail sensor, no gimbal: optional; the
+   controller flies without them in the sim.
+
+### 11.2 Software (src/drone, src/station, 6dof-v2/src/master)
+
+- **Drone** (`drone.lua` main): `hw` (peripherals), `est` (pose → state),
+  `ctl` (velocity loop → Newton solve for the nose direction with the aero
+  model → tilt/twist attitude loop bounded by computed authority →
+  weighted-least-squares allocation over 2 thrusts, 4 gyro tilts and 2 elevons,
+  with one-tick reachable limits and prop-lag inversion), `sysid` (recursive
+  least squares for thrust and aero scale in flight, bench tests on the arm),
+  `nav` (DOCKED → PRELAUNCH → LAUNCH → HOLD/GOTO/ORBIT → DOCKHOLD → LATCHED,
+  plus DESCEND, KILL, link-loss RTH), `map` (2.5-D height map from the optical
+  rays, A* route), `link` (beacon + station protocol), `log`, `setup.lua`
+  (wiring wizard). Logs: `drone.log` events, `data/*_flight.csv` every tick.
+- **Station** (`station.lua`, `view.lua`, `gfx.lua`): monitor pages MAP /
+  PROFILE / FLIGHT / DOCK (touch tabs, tap the map to GO / ORBIT, double-tap
+  KILL), terminal commands, the **launch** and **recover** sequences, 1 Hz ping,
+  `station.log`, `data/*_tele.csv`, `data/*_rec.csv` (every message, `replay`
+  plays it back on the monitor). The predicted path is computed on the station
+  (kinematic, along the plan) and its 3-s error is logged.
+- **Arm** (`6dof-v2/src/master`): `dock drone [keep] [cal]` (the drone defaults
+  to nocal), `release`, a `cl6_cmd` listener that runs station commands with
+  every normal check, `cl6_status` replies and a 1 Hz beat (busy, holding,
+  powered). While `dock … keep` holds, cdock answers the station's `release` /
+  `stop` itself.
+
+Launch: station `launch` → drone PRELAUNCH spins up on the arm → ready → arm
+`release` → drone LAUNCH climbs away → HOLD. Any timeout kills the props while
+still attached. Recovery: station `recover` → drone `rth` → approach point 12
+blocks out → DOCKHOLD at the dock point (belly toward the arm) → ready → arm
+`dock drone keep` → latch → drone ramps thrust to zero (LATCHED → DOCKED); the
+arm keeps holding until the next launch.
+
+### 11.3 Offline tests
+
+| test | command (from drone-v1/tools/sim) | result |
+|---|---|---|
+| controller scenarios (hover, kick, translate, yaw, cruise, turn, wrong model + learning) | `COMX=-1.6 COMY=0 py -I runlua.py ctltest.lua all` | all pass with the COM moved; most fail as built |
+| station launch / goto / recover / replay against scripted drone + arm | `py -I runlua.py stationtest.lua [show]` | all pass |
+| arm kept dock + station release | `py -I tools/sim/docksim.py . "dock ship nocal keep" SCEN=ship REPORT=1 REPORT_DELAY=0.5 RELEASE_AT=25` (6dof-v2/src/master) | latched, held, released, backed out |
+| arm regression | `py -I tools/checkall.py` (6dof-v2/src/master) | 10/16, the same 6 failures as before these changes |
+
+### 11.4 First flight checklist
+
+1. Fix 11.1 items 1–4. Re-export the schematic; `py -I tools/dronemodel.py
+   flying_wing.nbt src/drone/model.lua`; balance line must show both offsets in
+   range.
+2. `tools/deploy.py` (drone, station); on the drone run `setup` (pairs props,
+   elevons, springs, sensors, connector), then `drone`.
+3. On the arm, hold the drone with `dock drone keep`. On the drone, `setdock`.
+4. `bench props`, `bench elevons` (signs and thrust scale; written to drone.cfg).
+5. Short hops over water: `launch`, `hold`, `descend`/`kill`; then `recover`.

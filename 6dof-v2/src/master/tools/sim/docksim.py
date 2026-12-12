@@ -262,6 +262,8 @@ function TICK()
     if not FERRY_PARSED then FERRY_PARSED = true for d, t in tostring(FERRY_GO):gmatch("(%a+)@([%d.]+)") do FERRY_Q[#FERRY_Q+1] = {d = d, t = tonumber(t)} end end
     if FERRY_Q[1] and T >= FERRY_Q[1].t then local f = table.remove(FERRY_Q, 1) LOGS[#LOGS+1] = string.format("SIM t=%.1f rider asks for %s", T, f.d) deliver({dest = f.d}, "cl6_ferry_go") end
   end
+  -- RELEASE_AT=s: the drone station sends "release" over cl6_cmd
+  if RELEASE_AT and T >= RELEASE_AT then RELEASE_AT = nil LOGS[#LOGS+1] = string.format("SIM t=%.1f station: release", T) deliver({line = "release", seq = 7}, "cl6_cmd") end
   if T > QUIT_AT and not quitSent then quitSent = true os.queueEvent("key", keys.q) end
 end
 SNAPS = {}

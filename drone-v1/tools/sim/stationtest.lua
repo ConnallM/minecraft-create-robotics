@@ -1,0 +1,194 @@
+-- stationtest.lua: the station against a scripted drone and arm (no physics):
+-- launch, a goto, recovery with `dock drone keep`, then a replay of the recording.
+--   python -I runlua.py stationtest.lua [show]     (show = print every monitor page)
+local say = print
+local CC = dofile(SIMDIR .. "ccstub.lua")
+package.path = SIMDIR .. "../../../6dof-v2/src/master/?.lua;" .. package.path
+local show = arg and arg[1] == "show"
+
+CC.addModem()
+local mon = CC.addMonitor(100, 52)
+
+local DRONE, ARM, ST = 130, 89, 200
+-- ---------------------------------------------------------------- fake drone
+local d = {mode = "DOCKED", p = {10, 70, 10}, v = {0, 0, 0}, conn = true, ready = false, t0 = 0,
+    home = {dock = {10, 70, 10}, belly = 90}, plan = 0, rot = {0, 0}}
+local function setMode(m) d.mode, d.t0, d.ready = m, CC.T, false CC.deliver(DRONE, {kind = "MODE", text = m}, "dr_event") end
+local function goal(g, after)
+    d.goal, d.after = g, after
+    d.plan = d.plan + 1
+    CC.deliver(DRONE, {path = {{(d.p[1] + g[1]) / 2, g[2], (d.p[3] + g[3]) / 2}}, goal = g, from = {d.p[1], d.p[2], d.p[3]},
+        alt = g[2], mode = "GOTO", id = DRONE}, "dr_plan")
+    setMode("GOTO")
+end
+local function droneCmd(m, from)
+    if m.cmd == "ping" then d.lastPing = CC.T return end
+    local w = {}
+    for a in (m.line or m.cmd or ""):gmatch("%S+") do w[#w + 1] = a end
+    local c, ok, msg = w[1], true, "ok"
+    if c == "kill" then setMode("KILL")
+    elseif c == "launch" then if d.mode == "DOCKED" then setMode("PRELAUNCH") else ok, msg = false, "not docked" end
+    elseif c == "goto" then goal({tonumber(w[2]), tonumber(w[3]), tonumber(w[4])}, "HOLD")
+    elseif c == "rth" then local h = d.home.dock goal({h[1] - 12, h[2], h[3]}, "DOCKHOLD")
+    else ok, msg = false, "?" end
+    if m.seq then CC.deliver(DRONE, {seq = m.seq, ok = ok, msg = msg, id = DRONE}, "dr_ack") end
+end
+local function droneTick(T, dt)
+    local m = d.mode
+    if m == "PRELAUNCH" then
+        d.rot = {math.min(60, (T - d.t0) * 20), math.min(60, (T - d.t0) * 20)}
+        d.ready = T - d.t0 > 3
+        if not d.conn then setMode("LAUNCH") end
+    elseif m == "LAUNCH" then
+        d.v = {0, 3, 0}
+        if T - d.t0 > 3 then setMode("HOLD") d.v = {0, 0, 0} end
+    elseif m == "GOTO" or m == "DOCKHOLD" then
+        local g = m == "GOTO" and d.goal or d.home.dock
+        local dx, dy, dz = g[1] - d.p[1], g[2] - d.p[2], g[3] - d.p[3]
+        local L = math.sqrt(dx * dx + dy * dy + dz * dz)
+        local sp = m == "GOTO" and math.min(12, L) or math.min(1, L)
+        d.v = L > 1e-3 and {dx / L * sp, dy / L * sp, dz / L * sp} or {0, 0, 0}
+        if m == "GOTO" and L < 1 then
+            if d.after == "DOCKHOLD" then setMode("DOCKHOLD") else setMode("HOLD") d.v = {0, 0, 0} end
+        end
+        if m == "DOCKHOLD" then d.ready = L < 0.25 end
+        if d.p[2] > 72 and math.random() < 0.2 then
+            CC.deliver(DRONE, {pts = {{d.p[1] + 20, 64 + math.random(0, 10), d.p[3] + math.random(-10, 10)}}, id = DRONE}, "dr_obs")
+        end
+    elseif m == "LATCHED" then
+        d.v = {0, 0, 0}
+        d.rot = {math.max(0, d.rot[1] - 20 * dt), math.max(0, d.rot[2] - 20 * dt)}
+        if T - d.t0 > 3 then setMode("DOCKED") end
+    end
+    if m == "DOCKHOLD" and d.conn then setMode("LATCHED") end
+    for i = 1, 3 do d.p[i] = d.p[i] + d.v[i] * dt end
+end
+local nextTele = 0
+local function droneTele(T)
+    if T < nextTele then return end
+    nextTele = T + 0.2
+    local sp = math.sqrt(d.v[1] ^ 2 + d.v[2] ^ 2 + d.v[3] ^ 2)
+    CC.deliver(DRONE, {id = DRONE, mode = d.mode, status = "fake", ready = d.ready, p = {d.p[1], d.p[2], d.p[3]},
+        v = {d.v[1], d.v[2], d.v[3]}, speed = sp, pitch = 85, heading = 0, belly = 90, conn = d.conn, home = d.home,
+        rot = d.rot, rpm = d.rot, el = {0, 0}, elm = {1, -1}, link = d.lastPing and (T - d.lastPing),
+        vcmd = {d.v[1], d.v[2], d.v[3]}, amax = 6, sens = {down = 12, fwd_nose = nil}, tickMs = 30, late = 0,
+        kT = 4.5, kA = 1, cT = 1, cA = 1, plan = d.plan, ts = os.epoch()}, "dr_tele")
+end
+
+-- ---------------------------------------------------------------- fake arm
+local arm = {busy = false, holding = nil, job = nil}
+local function armCmd(m, from)
+    local c = m.line:match("^%s*(%S+)")
+    local function reply(t) t.seq = m.seq CC.deliver(ARM, t, "cl6_status") end
+    if c == "release" then
+        if arm.holding then
+            reply({ok = true, msg = "releasing"})
+            arm.holding, arm.busy = nil, false
+            d.conn = false
+            reply({done = true, ok = true, msg = "done"})
+        else reply({ok = true, msg = "running"}) d.conn = false reply({done = true, ok = true, msg = "done"}) end
+    elseif c == "stop" then reply({ok = true, msg = "stopping"}) arm.busy = false arm.job = nil
+    elseif arm.busy then reply({ok = false, msg = "busy"})
+    elseif m.line:match("^dock drone") then
+        reply({ok = true, msg = "running"})
+        arm.busy, arm.job, arm.jt = true, "dock", CC.T
+        arm.target = m.drone
+    end
+end
+local nextBeat = 0
+local function armTick(T)
+    if arm.job == "dock" and T - arm.jt > 6 then
+        arm.job = nil
+        d.conn = true
+        arm.holding = arm.target or "?"
+    end
+    if T >= nextBeat then
+        nextBeat = T + 1
+        CC.deliver(ARM, {beat = true, busy = arm.busy, holding = arm.holding, powered = true}, "cl6_status")
+    end
+end
+-- the station holds the drone at launch: start latched and held
+arm.holding, arm.busy = DRONE, true
+
+-- ---------------------------------------------------------------- wiring
+local sent = {}
+CC.net = function(to, m, proto)
+    sent[#sent + 1] = string.format("t=%.1f %s->%s %s", CC.T, proto, tostring(to), m.line or m.cmd or "")
+    if proto == "dr_cmd" and (to == nil or to == DRONE) then droneCmd(m, ST) end
+    if proto == "cl6_cmd" and (to == nil or to == ARM) then armCmd(m, ST) end
+end
+local lastT = 0
+local pages = {}
+CC.tick = function(T)
+    droneTick(T, T - lastT)
+    lastT = T
+    armTick(T)
+    droneTele(T)
+end
+CC.lines = {
+    {1, "help"},
+    {3, "launch"},
+    {16, "goto 60 80 -40"},
+    {24, "page profile"}, {25, "page flight"}, {26, "page map"},
+    {30, "recover"},
+    {58, "page dock"},
+    {75, "status"},
+    {78, "quit"},
+}
+-- snapshots of the monitor
+local snapAt = {{23.5, "map (cruise)"}, {24.6, "profile"}, {25.6, "flight"}, {58.6, "dock"}}
+local oldTick = CC.tick
+CC.tick = function(T)
+    oldTick(T)
+    if snapAt[1] and T >= snapAt[1][1] then
+        pages[#pages + 1] = {snapAt[1][2], mon.dump()}
+        table.remove(snapAt, 1)
+    end
+end
+
+local ok, err = CC.run(function() dofile(SRCDIR .. "../station/station.lua") end, 120)
+say("run:", ok, err)
+
+-- ---------------------------------------------------------------- results
+local log = CC.files["station.log"] or ""
+local function has(pat) return log:find(pat) ~= nil end
+local checks = {
+    {"launch done", has("JOB launch done")},
+    {"arm released during launch", has("arm #%d+: release")},
+    {"goto sent", has("drone #%d+: goto 60 80 %-40")},
+    {"recover done", has("JOB recover done")},
+    {"arm docked with keep", has("arm #%d+: dock drone keep")},
+    {"no job failures", not has("failed at")},
+    {"telemetry csv", false},
+    {"recording", false},
+}
+local recFile
+for k, v in pairs(CC.files) do
+    if k:match("_tele%.csv$") then checks[7][2] = select(2, v:gsub("\n", "")) > 50 end
+    if k:match("_rec%.csv$") then checks[8][2] = select(2, v:gsub("\n", "")) > 50 recFile = k end
+end
+for _, l in ipairs(sent) do if show then say(l) end end
+say("--- station.log")
+for l in log:gmatch("[^\n]+") do say(l:sub(12)) end
+if show then
+    for _, p in ipairs(pages) do say("=== monitor: " .. p[1]) say(p[2]) end
+end
+local bad = 0
+for _, c in ipairs(checks) do say(string.format("%-28s %s", c[1], c[2] and "PASS" or "FAIL")) if not c[2] then bad = bad + 1 end end
+
+-- replay the recording (fresh station state, same files) at 8x
+if recFile then
+    CC.T, CC.queue, CC.timers = 0, {}, {}
+    CC.files["station.log"] = ""
+    CC.tick = nil
+    CC.net = function() end
+    CC.lines = {{0.5, "replay " .. recFile .. " 8"}, {14, "quit"}}
+    snapAt = {}
+    local ok2, err2 = CC.run(function() dofile(SRCDIR .. "../station/station.lua") end, 30)
+    local rlog = CC.files["station.log"] or ""
+    local r = rlog:find("JOB replay done") ~= nil and rlog:find("JOB launch") == nil
+    say(string.format("%-28s %s", "replay", r and "PASS" or "FAIL"), ok2, err2)
+    if not r then bad = bad + 1 for l in rlog:gmatch("[^\n]+") do say("  " .. l:sub(12)) end end
+    if show then say("=== monitor after replay") say(mon.dump()) end
+end
+say(bad == 0 and "ALL PASS" or (bad .. " FAILED"))

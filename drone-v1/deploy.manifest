@@ -1,16 +1,20 @@
-# deploy.manifest: what tools/deploy.py (planned) copies onto each computer.
+# deploy.manifest: what tools/deploy.py copies onto each computer.
 # Format: <role>  <source path, relative to the repo root>  [-> <name on the computer>]
-# Roles map to computer ids in a local, untracked deploy.ids file (ids differ per world).
+# Roles map to computer ids in a local, untracked deploy.ids file (ids differ per world):
+#     drone 130
+#     station 131
 # Shared files are referenced from 6dof-v2, never copied into this folder.
+# Never deployed (per machine): drone.cfg, map.dat, station.cfg, *.log, data/.
 
 # --- drone flight computer ---
 drone    drone-v1/src/drone/*.lua
 drone    6dof-v2/src/master/datalog.lua
 
-# --- station (master terminal + monitor) ---
+# --- station (master terminal + advanced monitor + ender modem) ---
 station  drone-v1/src/station/*.lua
+station  drone-v1/src/drone/log.lua
 station  6dof-v2/src/master/datalog.lua
-station  6dof-v2/src/master/ui.lua
 
-# --- arm master (89) keeps deploying from 6dof-v2/src/master as today;
-#     drone support lands there directly (cdock target, cl6_cmd listener). ---
+# --- the arm master (89) keeps deploying from 6dof-v2/src/master as today;
+#     drone support lives there (cdock `drone` target + `keep`, clarm `release`,
+#     cl6_cmd listener and cl6_status beat). ---
