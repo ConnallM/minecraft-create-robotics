@@ -75,9 +75,17 @@ function M.missing()
     local c, miss = M.cfg, {}
     for i = 1, 2 do
         local pr = c.props and c.props[i]
-        if not (pr and P[pr.motor] and P[pr.gyro]) then miss[#miss + 1] = "prop " .. i end
+        if not (pr and P[pr.motor] and P[pr.gyro]) then miss[#miss + 1] = "prop " .. i
+        elseif P[pr.gyro].isAssembled then
+            local ok, a = pcall(P[pr.gyro].isAssembled)
+            if ok and a == false then miss[#miss + 1] = "prop " .. i .. " not assembled" end
+        end
         local el = c.elevons and c.elevons[i]
-        if not (el and P[el.motor] and P[el.bearing]) then miss[#miss + 1] = "elevon " .. i end
+        if not (el and P[el.motor] and P[el.bearing]) then miss[#miss + 1] = "elevon " .. i
+        elseif P[el.bearing].isAssembled then
+            local ok, a = pcall(P[el.bearing].isAssembled)
+            if ok and a == false then miss[#miss + 1] = "elevon " .. i .. " bearing not assembled" end
+        end
     end
     if not M.found.wireless then miss[#miss + 1] = "wireless modem" end
     return miss
@@ -283,8 +291,42 @@ function M.safe()
 end
 
 -- boot-time settings (main thread, run once): sensor range, bearing locking
+-- elevon bearings (and the gyro props, assemble only): never turn back into world blocks when they stop (Create's default
+-- "always place when stopped" would drop the elevon sails as blocks on the airframe),
+-- and assemble any that already did. Returns notes for the log.
+function M.keepBearings()
+    local notes = {}
+    local all = {}
+    for _, n in ipairs(M.found.bearing) do all[#all + 1] = n end
+    for _, n in ipairs(M.found.gyro) do all[#all + 1] = n end      -- props: assemble only (no mode over CC)
+    for _, name in ipairs(all) do
+        local b = P[name]
+        if b.getRotationMode and b.setRotationMode then
+            local ok, m = pcall(b.getRotationMode)
+            if ok and m ~= "rotate_never_place" then
+                local ok2, e = pcall(b.setRotationMode, "rotate_never_place")
+                notes[#notes + 1] = ok2 and (name .. ": " .. tostring(m) .. " -> never place") or (name .. ": can't set mode: " .. tostring(e))
+            end
+        end
+        if b.isAssembled and b.assemble then
+            local ok, a = pcall(b.isAssembled)
+            if ok and a == false then
+                local ok2, e = pcall(b.assemble)
+                local ok3, a2 = pcall(b.isAssembled)
+                if ok2 and ok3 and a2 then notes[#notes + 1] = name .. ": was disassembled - assembled"
+                else
+                    local _, why = pcall(b.getLastAssemblyError or function() return e end)
+                    notes[#notes + 1] = name .. ": NOT assembled (" .. tostring(why or e) .. ")"
+                end
+            end
+        end
+    end
+    return notes
+end
+
 function M.bootJobs(range)
     local j = {}
+    j[#j + 1] = function() for _, n in ipairs(M.keepBearings()) do log("%s", n) end end
     for _, name in ipairs(M.found.optical) do
         local o = P[name]
         j[#j + 1] = function() pcall(o.setRange, range or 64) end

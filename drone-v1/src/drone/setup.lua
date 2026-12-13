@@ -53,6 +53,8 @@ function S.run(hw, cfg, model)
     for _, r in ipairs(hw.found.relay) do hw.relayAll(r, false) end
     for _, sp in ipairs(hw.found.spring) do pcall(hw.p(sp).setLimit, 90) end
     sleep(0.5)
+    -- elevon bearings: never place blocks when stopped, and assembled (they're read below)
+    for _, n in ipairs(hw.keepBearings()) do print("  " .. n) end
 
     cfg.props, cfg.elevons = cfg.props or {}, cfg.elevons or {}
     print("\n1. Motors (each spins at 8 rpm for 2 s)")

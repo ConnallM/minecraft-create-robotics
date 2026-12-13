@@ -24,6 +24,7 @@ local function advance()
         end
     end
 end
+local asm, bmode = {false, true}, {"rotate_place", "rotate_place_returned"}
 local function add(name, ty, obj) CC.periph[name] = {type = ty, obj = obj} end
 for i = 1, 4 do
     add("rsc_" .. i, "Create_RotationSpeedController", {setTargetSpeed = function(r) advance() rsc[i] = r end,
@@ -34,7 +35,9 @@ for i = 1, 2 do
     add("gyro_" .. i, "gyro", {setManualTarget = function() end, getBlockNormal = function() return {1, 0, 0} end,
         getRotationSpeed = function() return free[i] and 0 or rsc[i] end})
     add("spring_" .. i, "torsion_spring", {setLimit = function(l) advance() lim[i] = l end, isRunning = function() return true end})
-    add("bearing_" .. i, "mechanical_bearing", {getAngle = function() advance() return ang[i] end, assemble = function() end})
+    add("bearing_" .. i, "mechanical_bearing", {getAngle = function() advance() return ang[i] end,
+        assemble = function() asm[i] = true end, isAssembled = function() return asm[i] end,
+        getRotationMode = function() return bmode[i] end, setRotationMode = function(m) bmode[i] = m end})
 end
 add("stressometer_0", "Create_Stressometer", {getStress = function() return 0 end, getStressCapacity = function() return 14336 end})
 add("connector_0", "docking_connector", {getConnectedName = function() return "" end})
@@ -58,6 +61,8 @@ all = check("elevon springs spring_1, spring_2", e[1] and e[1].spring == "spring
     string.format("%s %s", tostring(e[1] and e[1].spring), tostring(e[2] and e[2].spring))) and all
 all = check("elevon clutch relays relay_3, relay_4", e[1] and e[1].relay == "relay_3" and e[2] and e[2].relay == "relay_4",
     string.format("%s %s", tostring(e[1] and e[1].relay), tostring(e[2] and e[2].relay))) and all
+all = check("elevon bearings never place + assembled", bmode[1] == "rotate_never_place" and bmode[2] == "rotate_never_place"
+    and asm[1] and asm[2]) and all
 all = check("connector found", cfg.connector == "connector_0") and all
 all = check("connector relay relay_9", cfg.connRelay == "relay_9", tostring(cfg.connRelay)) and all
 all = check("everything stopped at the end", rsc[1] == 0 and rsc[2] == 0 and rsc[3] == 0 and rsc[4] == 0,

@@ -24,7 +24,8 @@ local ENGINE_SU = 64 * 32
 
 -- ---------------------------------------------------------------- the physics + the hardware state
 local hwst = {rsc = {0, 0, 0, 0}, free = {false, false, false, false}, lim = {0, 0}, dir = {{1, 0, 0}, {1, 0, 0}},
-              held = true, conn = "", coal = 64, connPow = false}
+              held = true, conn = "", coal = 64, connPow = false,
+              asm = {true, false}, bmode = {"rotate_place", "rotate_place"}}
 local sim
 sim = FS.new{srcdir = SRCDIR, model = model, elZero = {0, 0}, pos = HOME, q = NOSE_UP,
              capacity = 7 * ENGINE_SU, ground = 40,
@@ -81,7 +82,9 @@ for i = 1, 2 do
         getSpeed = function() return sim.rpm[i] end})
     add("spring_" .. i, "torsion_spring", {setLimit = function(l) hwst.lim[i] = l end, isRunning = function() return true end,
         getStressImpact = function() return 16 end, isOverstressed = function() return sim.over end})
-    add("bearing_" .. i, "mechanical_bearing", {getAngle = function() return sim.el[i] end, assemble = function() end,
+    add("bearing_" .. i, "mechanical_bearing", {getAngle = function() return sim.el[i] end,
+        assemble = function() hwst.asm[i] = true end, isAssembled = function() return hwst.asm[i] end,
+        getRotationMode = function() return hwst.bmode[i] end, setRotationMode = function(m) hwst.bmode[i] = m end,
         getStressImpact = function() return 4 end, isOverstressed = function() return sim.over end})
 end
 add("stressometer_0", "Create_Stressometer", {getStress = function() return sim.load or 0 end,
@@ -169,6 +172,8 @@ local function check(name, cond, extra) say(string.format("%-34s %s %s", name, c
 local all = true
 all = check("drone.lua ran and quit cleanly", ok, ok and "" or tostring(err)) and all
 all = check("no ERROR/FATAL events", #errs == 0, errs[1] or "") and all
+all = check("elevon bearings never place + assembled", hwst.bmode[1] == "rotate_never_place" and hwst.bmode[2] == "rotate_never_place"
+    and hwst.asm[1] and hwst.asm[2], tostring(hwst.bmode[1]) .. " " .. tostring(hwst.bmode[2])) and all
 all = check("boots PARKED (not latched)", marks["parked at boot"] ~= nil) and all
 all = check("launch refused while unlatched", marks["launch refused unlatched"] ~= nil) and all
 all = check("latch -> DOCKED", marks["docked on latch"] ~= nil) and all
