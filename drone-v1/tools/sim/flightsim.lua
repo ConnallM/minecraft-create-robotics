@@ -7,6 +7,9 @@
 --   gyro tilt slews at 2.87 deg/tick inside a 12 deg cone (bench test on computer 123)
 --   elevon bearing turns at ELEV_RPM * 0.3 deg/tick (Create: rpm -> deg/tick = rpm * 0.3)
 --   commands computed from the pose of tick k act from tick k+1 (mainThread writes)
+--   stress (o.capacity, SU): load = arm + 2/rpm per blade x prop rpm + 20/rpm x elevon rpm;
+--   over capacity the network seizes - every rpm 0 - until the load drops (Create)
+--   elevon rpm per tick from o.elevRpm(i, err) (power.lua's law) or a fixed o.elevRpm
 -- Rigid body integrated at 4 substeps per tick.
 --
 -- Usage (any Lua 5.2+ with package.path covering src/drone and this folder):
@@ -31,7 +34,11 @@ function S.new(o)
     self.A = truth
     self.g = o.g or 11
     self.elZero = o.elZero or {0, 0}
-    self.elRate = (o.elevRpm or 24) * 0.3                    -- deg per tick
+    self.elevRpmFn = type(o.elevRpm) == "function" and o.elevRpm or nil
+    self.elRate = (type(o.elevRpm) == "number" and o.elevRpm or 24) * 0.3      -- deg per tick
+    self.capacity = o.capacity
+    self.over, self.overTicks = false, 0
+    self.erpm = {0, 0}
     self.p = V.copy(o.pos or {0, 80, 0})
     self.v = V.copy(o.vel or {0, 0, 0})
     self.q = o.q or V.qid()
@@ -71,13 +78,28 @@ function S:actuators()
     local c = self.cmd
     local A = self.A
     local spin = A.params.spin or 0.14
+    -- elevon drive speed this tick, then the network's stress
     for i = 1, 2 do
-        local target = math.floor((c.rpm[i] or 0) + 0.5)           -- motors take whole rpm
-        self.rpm[i] = self.rpm[i] + (target - self.rpm[i]) * spin
+        local err = (c.el[i] or 0) - self.el[i]
+        self.erpm[i] = self.elevRpmFn and self.elevRpmFn(i, err) or self.elRate / 0.3
+    end
+    if self.capacity then
+        local load = 64
+        for i = 1, 2 do
+            load = load + 2 * (A.props[i].sails or 8) * math.abs(math.floor((c.rpm[i] or 0) + 0.5)) + 20 * self.erpm[i]
+        end
+        self.load = load
+        self.over = load > self.capacity
+        if self.over then self.overTicks = self.overTicks + 1 end
+    end
+    for i = 1, 2 do
+        local target = self.over and 0 or math.floor((c.rpm[i] or 0) + 0.5)   -- motors take whole rpm
+        self.rpm[i] = self.over and 0 or (self.rpm[i] + (target - self.rpm[i]) * spin)
         local want = cone(V.unit(c.dir[i] or A.props[i].axis, A.props[i].axis), A.props[i].axis, TILT_CONE)
         self.dir[i] = cone(slew(self.dir[i], want, TILT_RATE), A.props[i].axis, TILT_CONE)
         local e = c.el[i] or 0
-        self.el[i] = self.el[i] + V.clamp(e - self.el[i], -self.elRate, self.elRate)
+        local rate = self.over and 0 or self.erpm[i] * 0.3
+        self.el[i] = self.el[i] + V.clamp(e - self.el[i], -rate, rate)
     end
 end
 

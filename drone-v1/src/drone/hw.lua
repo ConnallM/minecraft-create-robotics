@@ -23,6 +23,7 @@ local log = function() end
 local P = {}           -- wrapped peripherals by name
 M.found = {}
 M.cfg = nil
+M.power = nil         -- power.lua (stress budget); nil = fixed speeds
 M.Rb = V.qid()         -- model frame -> plot (as-built) frame
 M.last = {}            -- last value written per key (skip unchanged writes)
 M.state = {props = {{}, {}}, elevons = {{}, {}}, sensors = {}, connected = nil}
@@ -33,7 +34,7 @@ local function has(p, ...) for _, m in ipairs({...}) do if type(p[m]) ~= "functi
 function M.init(cfg, logger)
     log = logger or log
     M.cfg = cfg
-    M.found = {gyro = {}, motor = {}, rsc = {}, spring = {}, bearing = {}, relay = {}, optical = {}, connector = {}, engine = {}}
+    M.found = {gyro = {}, motor = {}, rsc = {}, spring = {}, bearing = {}, relay = {}, optical = {}, connector = {}, engine = {}, inv = {}}
     for _, name in ipairs(peripheral.getNames()) do
         local p = peripheral.wrap(name)
         local t = peripheral.getType(name)
@@ -48,16 +49,25 @@ function M.init(cfg, logger)
         elseif p and has(p, "getBurnTime") then table.insert(M.found.engine, name)
         elseif t == "redstone_relay" or (p and has(p, "setOutput", "getInput") and not has(p, "isWireless")) then
             table.insert(M.found.relay, name)
-        elseif t == "modem" and p.isWireless and p.isWireless() then M.found.wireless = name end
+        elseif t == "modem" and p.isWireless and p.isWireless() then M.found.wireless = name
+        elseif p and has(p, "list", "size") then table.insert(M.found.inv, name)    -- fuel barrels / depots
+        end
     end
     for k, v in pairs(M.found) do if type(v) == "table" then table.sort(v) end end
-    log("HW found gyro=%d motor=%d rsc=%d spring=%d bearing=%d relay=%d optical=%d connector=%d engine=%d wireless=%s",
+    log("HW found gyro=%d motor=%d rsc=%d spring=%d bearing=%d relay=%d optical=%d connector=%d engine=%d inv=%d wireless=%s",
         #M.found.gyro, #M.found.motor, #M.found.rsc, #M.found.spring, #M.found.bearing, #M.found.relay,
-        #M.found.optical, #M.found.connector, #M.found.engine, tostring(M.found.wireless))
+        #M.found.optical, #M.found.connector, #M.found.engine, #M.found.inv, tostring(M.found.wireless))
     return M.found
 end
 
 function M.p(name) return name and P[name] end
+-- wrapped fuel stores and engines, for power.readFuel
+function M.fuelPeripherals()
+    local inv, eng = {}, {}
+    for _, n in ipairs(M.found.inv) do inv[n] = P[n] end
+    for _, n in ipairs(M.found.engine) do eng[n] = P[n] end
+    return inv, eng
+end
 
 -- which roles are missing (empty = ready to fly)
 function M.missing()
@@ -115,6 +125,37 @@ function M.read()
             end
         end
     end
+    -- stress (Avionics kinetic readback, free): impacts in SU/rpm, overstress on any of them
+    local kin = {kProp = {}, kElev = {}, over = false}
+    local function imp(p)
+        if not (p and p.getStressImpact) then return nil end
+        local ok, v = pcall(p.getStressImpact)
+        if p.isOverstressed then local oko, o = pcall(p.isOverstressed) if oko and o then kin.over = true end end
+        return ok and tonumber(v) or nil
+    end
+    for i = 1, 2 do
+        local pr = c.props and c.props[i]
+        kin.kProp[i] = imp(pr and P[pr.gyro])
+        local el = c.elevons and c.elevons[i]
+        local a, b = imp(el and P[el.spring]), imp(el and P[el.bearing])
+        if a or b then kin.kElev[i] = (a or 0) + (b or 0) end
+    end
+    if #M.found.engine > 0 then
+        local cap, lit = 0, 0
+        for _, n in ipairs(M.found.engine) do
+            local e = P[n]
+            local okl, l = pcall(e.isLit)
+            if okl and l then
+                lit = lit + 1
+                local okc, sc = pcall(e.getStressContribution)
+                local oks, sp = pcall(e.getGeneratedSpeed)
+                if okc and oks and tonumber(sc) and tonumber(sp) then cap = cap + sc * math.abs(sp) end
+            end
+            if e.isOverstressed then local oko, o = pcall(e.isOverstressed) if oko and o then kin.over = true end end
+        end
+        kin.enginesLit, kin.engineCap = lit, cap
+    end
+    S.kin = kin
     local cn = c.connector and P[c.connector]
     if cn then
         local ok, n = pcall(cn.getConnectedName)
@@ -125,13 +166,19 @@ function M.read()
 end
 
 -- ---------------------------------------------------------------- writes (main thread: batched)
-local pending = {}
+-- slow-downs go first in the tick: Create re-adds the network's stress on every speed change,
+-- so raising one RSC before lowering another could overstress it for a moment
+local pending, pendingDown = {}, {}
 local function want(key, value, fn, eps)
     local old = M.last[key]
     if old ~= nil and type(value) == "number" and math.abs(old - value) <= (eps or 0) then return end
     if old ~= nil and type(value) ~= "number" and old == value then return end
     M.last[key] = value
-    pending[#pending + 1] = fn
+    if type(value) == "number" and type(old) == "number" and math.abs(value) < math.abs(old) then
+        pendingDown[#pendingDown + 1] = fn
+    else
+        pending[#pending + 1] = fn
+    end
 end
 function M.forget() M.last = {} end
 
@@ -139,6 +186,7 @@ function M.forget() M.last = {} end
 function M.setProp(i, rpm, tiltDir)
     local pr = M.cfg.props and M.cfg.props[i]
     if not pr then return end
+    if M.power then rpm = V.sign(rpm) * M.power.propRpm(i, rpm) end      -- within the stress budget
     local r = math.floor(V.clamp(rpm * (pr.sign or 1), -M.RPM_MAX, M.RPM_MAX) + 0.5)
     local mot = P[pr.motor]
     -- clutch: relay ON = clutch disengaged = prop free (true 0 behind an RSC)
@@ -179,7 +227,10 @@ function M.setElevon(i, deg)
     local lim = math.floor(math.abs(target) + M.elevTrim[i] + 0.5)
     if math.abs(target) < 0.5 then lim = 0 end
     lim = V.clamp(lim, 0, 180)
-    local rpm = (lim == 0) and 0 or V.sign(target) * M.ELEV_RPM * (el.sign or 1)
+    -- speed: fast only when far from the target, and within what the props leave of the budget
+    local spd = M.ELEV_RPM
+    if M.power then spd = M.power.elevRpm(i, target - (meas or target), lim == 0) end
+    local rpm = (lim == 0) and 0 or V.sign(target) * spd * (el.sign or 1)
     local sp, mot = P[el.spring], P[el.motor]
     if sp then want("lim" .. i, lim, function() sp.setLimit(lim) end) end
     if mot and mot.setGeneratedSpeed then want("erpm" .. i, rpm, function() mot.setGeneratedSpeed(rpm) end)
@@ -198,8 +249,9 @@ end
 
 -- calls queued since the last jobs() (run them in parallel inside one tick)
 function M.jobs()
-    local j = pending
-    pending = {}
+    local j = pendingDown
+    for _, fn in ipairs(pending) do j[#j + 1] = fn end
+    pending, pendingDown = {}, {}
     return j
 end
 

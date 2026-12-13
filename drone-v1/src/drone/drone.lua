@@ -15,6 +15,7 @@ local MAP = require("map")
 local K = require("link")
 local G = require("log")
 local SID = require("sysid")
+local PW = require("power")
 
 local CFG_FILE = "drone.cfg"
 local D = {running = true, cfg = nil, model = nil, tick = 0, learn = true, last = {}, screen = {},
@@ -87,6 +88,8 @@ local function boot()
     E.comModel = D.cfg.comModel or model.com
     C.elZero = D.cfg.elZero or elevonZeros(model)
     hw.init(D.cfg, function(fmt, ...) ev("HW", fmt, ...) end)
+    PW.init(D.cfg, model, ev)
+    hw.power = PW
     -- built rotated? the gyro faces the model's nose
     local gn = hw.gyroNormal()
     if gn and model.gyroFacing then
@@ -136,6 +139,7 @@ local function parse(line)
     elseif c.cmd == "setdock" then c.x, c.y, c.z, c.belly = n(2), n(3), n(4), n(5)
     elseif c.cmd == "learn" then c.on = w[2] ~= "off"
     elseif c.cmd == "bench" or c.cmd == "balance" then c.what = w[2]
+    elseif c.cmd == "launch" then c.force = w[2] == "force"
     end
     return c
 end
@@ -174,6 +178,13 @@ local function runCommand(c, from)
             "  (balance save = use it)")
     end
     if cmd == "save" then saveCfg() return true, "saved" end
+    if cmd == "power" then
+        local st, fu = PW.state, PW.fuel
+        return true, string.format("load %.0f / cap %.0f SU (budget %.0f%s), props max %.0f rpm, k prop %.0f/%.0f elev %.0f/%.0f%s; fuel %s",
+            st.load, st.cap, st.budget, PW.capLearned and string.format(", learned %.0f", PW.capLearned) or "", st.propMax,
+            PW.kProp[1], PW.kProp[2], PW.kElev[1], PW.kElev[2], st.over and " OVERSTRESSED" or "",
+            fu.secs and string.format("%.0f s, %d items", fu.secs, fu.items) or "unknown")
+    end
     if cmd == "quit" then
         if N.mode ~= "DOCKED" and N.mode ~= "KILL" then return false, "not while flying (kill first)" end
         D.running = false return true, "bye"
@@ -187,6 +198,7 @@ local function runCommand(c, from)
         local miss = hw.missing()
         if #miss > 0 then return false, "missing: " .. table.concat(miss, ", ") end
         if not E.s then return false, "no pose (is the drone assembled? cc_sable sublevel)" end
+        PW.capLearned = nil            -- refuelled on the arm: trust the engine count again
         hw.armed = true
     end
     local ok, msg, extra = N.command(c, E.s)
@@ -279,7 +291,9 @@ local function telemetry(s, dbg, cmd, hs, sens)
         link = K.stationAge(), learn = D.learn, cT = SID.est.cT, cA = SID.est.cA, kT = A.params.kT, kA = A.params.kA,
         conn = hs.connected, dockArm = D.dockArm, sens = sens, tickMs = D.tickMs, late = D.late,
         plan = N.planVersion, msgs = D.msgs, home = N.cfg.home, phase = N.phase,
-        vcmd = D.lastRef and D.lastRef.vcmd, amax = D.lastRef and D.lastRef.amax}
+        vcmd = D.lastRef and D.lastRef.vcmd, amax = D.lastRef and D.lastRef.amax,
+        fuel = PW.fuel.secs, fuelItems = PW.fuel.items, lit = PW.fuel.lit,
+        stress = {load = PW.state.load, cap = PW.state.cap, over = PW.state.over, propMax = PW.state.propMax}}
     if s then
         t.p, t.v, t.q, t.speed, t.pitch, t.heading, t.belly = s.p, s.v, s.q, s.speed, s.pitch, s.heading, s.belly
         local cp, cd = connectorWorld(s)
@@ -305,6 +319,8 @@ local function controlTick()
     D.tick = D.tick + 1
     -- 2. read + estimate
     local hs = hw.read()
+    local pst = PW.update(hs, os.clock())
+    C.P.rpm_max = pst.propMax              -- the controller plans within the stress budget
     local s = E.update(pose, os.clock())
     local sens = {}
     for k, v in pairs(hs.sensors) do sens[k] = v end
@@ -377,6 +393,8 @@ local function draw()
         string.format("kT %.2f kA %.2f  learn %s", A.params.kT, A.params.kA, D.learn and "on" or "off"),
         string.format("link %s  tick %sms late %d", K.stationAge() and string.format("%.0fs", K.stationAge()) or "-",
             tostring(D.tickMs), D.late),
+        string.format("fuel %s  stress %.0f/%.0f%s", PW.fuel.secs and string.format("%.0fs (%d items)", PW.fuel.secs, PW.fuel.items) or "?",
+            PW.state.load, PW.state.cap, PW.state.over and " OVERSTRESSED" or ""),
         hw.state.connected and ("latched: " .. tostring(hw.state.connected)) or "",
     }
     for i, m in ipairs(D.msgs) do lines[#lines + 1] = m end
@@ -419,6 +437,28 @@ local function gpsLoop()
             end
         end
         sleep(2)
+    end
+end
+
+-- fuel: the barrels/depots (and engines, if wired) every 5 s - inventory reads are main-thread
+-- calls, so this runs beside the control loop, not in it
+local function fuelLoop()
+    local warned = {}
+    while D.running do
+        local inv, eng = hw.fuelPeripherals()
+        if next(inv) or next(eng) then
+            local f = PW.readFuel(inv, eng, os.clock())
+            N.fuelSecs = f.secs
+            for name, n in pairs(f.unknown) do
+                if not warned[name] then warned[name] = true ev("FUEL", "%d x %s: not a fuel I know (not counted)", n, name) end
+            end
+            local band = f.secs < 60 and 1 or f.secs < 300 and 2 or 3
+            if band ~= D.fuelBand then
+                D.fuelBand = band
+                ev("FUEL", "%.0f s left (%d items, %s engines burning)", f.secs, f.items, tostring(f.lit or PW.engines))
+            end
+        end
+        sleep(5)
     end
 end
 
@@ -474,7 +514,7 @@ boot()
 if args[1] == "bench" then D.bench = args[2] or "props" end
 term.clear()
 ev("START", "mode %s", N.mode)
-local ok, err = pcall(parallel.waitForAny, controlLoop, K.listen, ui, redraw, gpsLoop)
+local ok, err = pcall(parallel.waitForAny, controlLoop, K.listen, ui, redraw, gpsLoop, fuelLoop)
 hw.safe()
 pcall(function() parallel.waitForAll(table.unpack((function() local f = {} for _, j in ipairs(hw.jobs()) do f[#f + 1] = function() pcall(j) end end return f end)())) end)
 MAP.save()

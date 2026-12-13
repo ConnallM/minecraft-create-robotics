@@ -74,9 +74,10 @@ local function header()
     head.setCursorPos(1, 1)
     head.setTextColor(colors.white)
     local a = S.arm
-    head.write(string.format(" drone %s %s | %s | arm %s%s | %s",
+    head.write(string.format(" drone %s %s | %s | fuel %s%s | arm %s%s | %s",
         tostring(S.droneId or "?"), (S.teleAge or 99) > 2 and "NO LINK" or (t.mode or "?"),
         t.p and string.format("%.0f %.0f %.0f %.1fb/s", t.p[1], t.p[2], t.p[3], t.speed or 0) or "-",
+        t.fuel and string.format("%.0fs", t.fuel) or "?", (t.stress and t.stress.over) and " OVERSTRESS" or "",
         a.t and (os.clock() - a.t < 3 and (a.busy and "busy" or "idle") or "LOST") or "?",
         a.holding and " holding" or "", S.job and (S.job.name .. ":" .. (S.job.step or "")) or (S.replay and "REPLAY" or "")):sub(1, tw))
     inw.restoreCursor()
@@ -393,11 +394,11 @@ end
 
 -- ---------------------------------------------------------------- commands
 local DRONE = {["goto"] = 1, fly = 1, orbit = 1, hold = 1, hover = 1, rth = 1, home = 1, descend = 1, setdock = 1,
-    learn = 1, bench = 1, save = 1, status = 1, abort = 1}
+    learn = 1, bench = 1, save = 1, status = 1, abort = 1, power = 1, balance = 1}
 
 local HELP = {
     "goto x [y] z | fly x z [alt] | orbit x z [r] [alt]",
-    "hold | rth | descend | kill | setdock | learn on|off",
+    "hold | rth | descend | kill | setdock | learn on|off | power | balance",
     "bench props|elevons | save | status   (-> drone)",
     "launch | recover | release | stop | arm <line>",
     "page map|profile|flight|dock | zoom n | center [x z]",

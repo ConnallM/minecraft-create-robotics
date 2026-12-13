@@ -312,6 +312,12 @@ local function drawFlight(S)
     line("link", string.format("drone heard %s s ago, it heard us %s s ago", fmt(S.teleAge, "%.1f"), fmt(t.link, "%.1f")),
         (S.teleAge or 99) > 2 and colors.red or colors.white)
     line("loop", string.format("%s ms/tick, %s late ticks", fmt(t.tickMs, "%.0f"), fmt(t.late, "%d")))
+    local st = t.stress or {}
+    line("stress", string.format("%s / %s SU, props max %s rpm%s", fmt(st.load, "%.0f"), fmt(st.cap, "%.0f"),
+        fmt(st.propMax, "%.0f"), st.over and "  OVERSTRESSED" or ""),
+        (st.over or (st.load and st.cap and st.load > 0.85 * st.cap)) and colors.red or colors.white)
+    line("fuel", string.format("%s s left, %s items, %s engines lit", fmt(t.fuel, "%.0f"), fmt(t.fuelItems, "%d"),
+        fmt(t.lit, "%d")), (t.fuel and t.fuel < 300) and colors.orange or colors.white)
     line("model", string.format("kT %s kA %s  learned cT %s cA %s  %s", fmt(t.kT, "%.2f"), fmt(t.kA, "%.2f"),
         fmt(t.cT, "%.2f"), fmt(t.cA, "%.2f"), t.learn and "learning" or "fixed"))
     -- attitude: the nose in side view (right half of the screen)

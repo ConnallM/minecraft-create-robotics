@@ -284,6 +284,13 @@ def main():
     unwired = sorted((blocks[p][0].split(":")[1], rel(p)) for p in blocks if any(k in blocks[p][0] for k in PER) and p not in reach)
     for n, p in unwired:
         W.append(f"not wired to the computer: {n} at {p} (needs a wired modem block touching it, peripheral on, cabled back)")
+    # power + fuel (power.lua): engines wired = exact capacity and burn time; fuel stores wired = fuel level
+    ew = [rel(p) for p in engines if p in reach]
+    stores = [p for p in blocks if blocks[p][0] in ("minecraft:barrel", "minecraft:chest", "create:depot")]
+    sw = sorted(blocks[p][0].split(":")[1] for p in stores if p in reach)
+    print(f"engines wired {len(ew)}/{len(engines)}{' (capacity + burn time read exactly)' if ew else ' (capacity assumed: 2048 SU per engine; overstress learns it)'}"
+          f"; fuel stores wired: {sw or 'none'}")
+    if engines and not sw and not ew: W.append("no fuel store or engine is wired - the drone can't see its fuel")
     loose = [rel(p) for p in blocks if isnet(p) and p not in net]
     if loose: W.append(f"cable/modem blocks not connected to the computer's network: {loose}")
     for w in W: print("WARNING:", w)
@@ -315,6 +322,7 @@ def main():
         out.append(f"    {{role = {s['role']!r}, pos = {lv(s['pos'])}, dir = {lv(s['dir'])}}},")
     out.append("  },")
     out.append("  connector = " + (f"{{pos = {lv(rel(conns[0]))}, dir = {lv(DIRS[blocks[conns[0]][1].get('facing', 'down')])}}}" if conns else "nil") + ",")
+    out.append(f"  engines = {len(engines)},   -- portable engines (power.lua: stress capacity, fuel burn)")
     out.append(f"  gyroFacing = {lv(props[0]['axis']) if props else '{1, 0, 0}'},   -- as built: used to detect a rotated paste")
     out.append("  warnings = {" + ", ".join(repr(w) for w in W) + "},")
     out.append("}")

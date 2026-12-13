@@ -12,7 +12,8 @@
 --   LATCHED     the arm's connector has us: thrust ramps down open-loop, then DOCKED
 --   DESCEND     straight down slowly (emergency)
 --   KILL        everything off
--- Failsafes: station silent for LINK_LOST s while flying -> RTH; something close ahead in
+-- Failsafes: station silent for LINK_LOST s while flying -> RTH; fuel down to the trip home
+-- + reserve -> RTH (N.fuelSecs, from power.lua); something close ahead in
 -- cruise -> climb (and stop if very close); too low over ground in cruise -> climb.
 local V = require("vec")
 local N = {}
@@ -31,6 +32,8 @@ N.P = {
     turnR = 20,             -- blocks: switch legs this far before the corner
     launchClear = 8,        -- blocks away from the arm after release
     linkLost = 10,          -- s
+    fuelReserve = 90,       -- s of fuel kept on landing (docking, a missed approach)
+    fuelLaunch = 240,       -- s of fuel needed to launch
     ttcClimb = 3.0,         -- s to contact ahead: climb
     ttcStop = 1.5,          -- s: stop and climb
     aglMin = 8,             -- blocks above ground in cruise
@@ -127,6 +130,9 @@ function N.command(c, s)
     end
     if cmd == "launch" then
         if N.mode ~= "DOCKED" then return false, "not docked (" .. N.mode .. ")" end
+        if N.fuelSecs and N.fuelSecs < N.P.fuelLaunch and not c.force then
+            return false, string.format("fuel for %.0f s only (need %d; 'launch force' to go anyway)", N.fuelSecs, N.P.fuelLaunch)
+        end
         setMode("PRELAUNCH", "command")
         return true, "spinning up"
     end
@@ -208,6 +214,16 @@ function N.step(s, sens, hwS, rpmHover)
         log("FAILSAFE", "station silent %.0fs - returning", N.linkAge)
         N.command({cmd = "rth"}, s)
         m = N.mode
+    end
+    -- failsafe: fuel for the way home (cruise at 60% of vCruise) + reserve
+    N.fuelNeed = nil
+    if s and N.fuelSecs and N.cfg.home and N.cfg.home.dock then
+        N.fuelNeed = hdist(s.p, N.cfg.home.dock) / (P.vCruise * 0.6) + math.abs(s.p[2] - N.cfg.home.dock[2]) / P.climbRate + P.fuelReserve
+        if flying and N.after ~= "DOCKHOLD" and N.fuelSecs < N.fuelNeed * 1.2 then
+            log("FAILSAFE", "fuel %.0fs left, %.0fs needed to get home - returning", N.fuelSecs, N.fuelNeed)
+            N.command({cmd = "rth"}, s)
+            m = N.mode
+        end
     end
 
     if m == "DOCKED" or m == "KILL" then return nil, {rpm = {0, 0}, el = {0, 0}, off = true} end

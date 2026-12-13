@@ -5,6 +5,7 @@ local C = require("ctl")
 local E = require("est")
 local FS = require("flightsim")
 local SID = require("sysid")
+local PW = require("power")
 local model = dofile(os.getenv and os.getenv("MODEL") or (SRCDIR .. "model.lua"))   -- MODEL=<file> tests another airframe
 if os.getenv and os.getenv("COMY") then model.com[2] = tonumber(os.getenv("COMY")) end
 if os.getenv and os.getenv("COMX") then model.com[1] = tonumber(os.getenv("COMX")) end
@@ -29,8 +30,14 @@ local function newSim(o)
     C.elZero = EL_ZERO
     E.reset()
     E.pressureAt = function(y) return V.clamp(1.5 - 0.004 * (y - 40), 0.5, 1.6) end
+    -- the stress budget: power.lua sees the engine count from the model/cfg (engines not wired),
+    -- the sim's network has o.engines lit (default all 7)
+    PW.reset()
+    PW.init({engines = 7}, model)
     local sim = FS.new{srcdir = SRCDIR, model = model, elZero = EL_ZERO, pos = o.pos, vel = o.vel, q = o.q, w = o.w,
-                       truthParams = o.truth, ground = o.ground}
+                       truthParams = o.truth, ground = o.ground, capacity = (o.engines or 7) * PW.ENGINE_SU,
+                       elevRpm = function(i, err) return PW.elevRpm(i, err) end}
+    if o.knownEngines then PW.engines = o.knownEngines end
     if o.truthMass then sim.A.mass = o.truthMass end
     -- start the props at hover speed if asked
     if o.spun then
@@ -51,10 +58,13 @@ local function run(name, sim, dur, guide, check)
     while t < dur do
         local s = E.update(pose, t)
         local cmd = nil
+        local pst = PW.update({kin = {over = sim.over}}, t)
+        C.P.rpm_max = pst.propMax
         if s and s.dt and s.dt > 0 then
             local ref = guide(s, t)
             local dbg
             cmd, dbg = C.update(s, ref, s.dt)
+            for i = 1, 2 do cmd.rpm[i] = PW.propRpm(i, cmd.rpm[i]) end
             if sim.learn then
                 SID.update(s, dbg.u, C.elZero, s.dt)
                 SID.apply(s.dt)
@@ -82,6 +92,8 @@ local function run(name, sim, dur, guide, check)
         pose = sim:tick(cmd)
         stats.minY = math.min(stats.minY, sim.p[2])
         t = t + 0.05
+        stats.overTicks = sim.overTicks
+        stats.maxLoad = math.max(stats.maxLoad or 0, sim.load or 0)
         if sim.crashed then stats.crashed = true break end
         if sim.p[2] ~= sim.p[2] then stats.nan = true break end
     end
@@ -184,7 +196,30 @@ S.wrongmodel = function()
     report(st, not st.crashed and maxDy < 5, string.format(" max alt err=%.2f  %s  (truth: kT %.2f kA 1.25 mass x1.1)", maxDy, SID.summary(), 4.5 * 0.8))
 end
 
-local order = {"hover", "hover_kick", "translate", "yaw", "cruise", "turn", "wrongmodel"}
+-- stress: 3 of 7 engines lit, and the drone knows it (engines wired): it must fly inside the budget
+S.lowpower = function()
+    local sim = newSim{pos = {0, 80, 0}, q = NOSE_UP, spun = true, engines = 3, knownEngines = 3}
+    local tgt = {12, 86, -8}
+    local st = run("translate on 3 engines", sim, 16, holdAt(tgt, 90))
+    local e = V.dist(st.final.p, tgt)
+    report(st, not st.crashed and e < 1.0 and st.overTicks == 0,
+        string.format(" final err=%.2f overstressed %d ticks, max load %.0f / %.0f", e, st.overTicks, st.maxLoad, sim.capacity))
+end
+-- 4 engines flame out mid-hover and the drone isn't told (engines not wired): it seizes, sheds,
+-- learns the capacity and must keep flying
+S.flameout = function()
+    local sim = newSim{pos = {0, 80, 0}, q = NOSE_UP, spun = true}
+    local tgt = {0, 96, 0}                                   -- a hard climb: props near full
+    local st = run("flameout 7->3 engines (unseen)", sim, 16, holdAt(tgt, 90), function(s, t)
+        if t > 0.6 then sim.capacity = 3 * PW.ENGINE_SU end
+    end)
+    local e = V.dist(st.final.p, tgt)
+    report(st, not st.crashed and e < 1.5 and st.minY > 70,
+        string.format(" final err=%.2f overstressed %d ticks, capacity learned %s", e, st.overTicks,
+            PW.capLearned and string.format("%.0f", PW.capLearned) or "-"))
+end
+
+local order = {"hover", "hover_kick", "translate", "yaw", "cruise", "turn", "wrongmodel", "lowpower", "flameout"}
 for _, k in ipairs(order) do
     if which == "all" or which == k then
         local t0 = os.clock()

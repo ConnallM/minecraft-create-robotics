@@ -588,6 +588,38 @@ Sim (ctltest.lua, generated model): 8/9; hover kick recovery 25°+spin is at the
 limit (pos err 1.51 vs 1.5, props saturate at 256 rpm). COM sweep (blade-less
 inertia): −2.05 9/9, −1.75 7/9 (cruise fails), y −0.12 9/9, y +0.15 8/9.
 
+### 11.1d Stress budget and fuel (`flying_wing_v6.nbt`, 2026-12-13; v6 = v5 + modems on the barrels)
+
+Seven portable engines can't run all four RSCs at 256 rpm: capacity 7 x 64 SU/rpm x 32 rpm
+= 14,336 SU; a prop is 2 SU/rpm per blade (Aeronautics `max(sails,2) x 2`) = 16 SU/rpm
+= 4,096 SU at 256, an elevon drive (torsion spring 16 + mechanical bearing 4) 20 SU/rpm
+= 5,120 SU at 256: 18.4 kSU. Over capacity the whole network seizes (no thrust).
+
+What the computer can read (Avionics kinetic readback on every Create/Simulated/Aeronautics
+peripheral, free calls): `getStressImpact()` (SU/rpm), `getSpeed()`, `isOverstressed()`,
+`getStressContribution()`; portable engine: `isLit`, `getBurnTime`, `getTotalBurnTime`,
+`getGeneratedSpeed`. A Create stressometer (`getStress`/`getStressCapacity`) would give the
+network totals but there isn't one. The engines are not wired in v6, so the capacity is
+assumed (engines x 2,048 SU) and learned down from an overstress.
+
+`power.lua`:
+- props get the budget first: `ctl` plans with `rpm_max` = (85% capacity - arm -
+  both elevons at 4 rpm) / prop SU per rpm; hw clamps to it too.
+- elevons: rpm = 1.5 x error (deg), 4..24 rpm, within what the props leave (shared equally).
+- slow-downs are written before speed-ups in the same tick.
+- overstress seen: elevons to 1 rpm and props to 85% for 1 s, capacity learned = 95% of the
+  load at the time (cleared at the next launch).
+- fuel: barrels and depots via `list()` every 5 s (furnace burn times; unknown items logged,
+  not counted) + the engines' own when wired; seconds left = fuel ticks / lit engines / 20.
+  A portable engine burns 1 tick per tick while lit, whatever the load: 7 engines burn 7x.
+- nav: RTH when fuel < 1.2 x (time home at 60% cruise + climb + 90 s reserve); launch
+  refused under 240 s (`launch force` overrides). `power` command prints the budget.
+- station: fuel and OVERSTRESS in the header, stress/fuel lines on the flight page.
+
+Sim (ctltest.lua): 3 lit engines, known: translate passes with no overstress (load 5.4 of
+6.1 kSU, props capped 156 rpm); 7 -> 3 engines unseen during a hard climb: 1 tick seized,
+capacity learned 5,936 (true 6,144), recovers.
+
 ### 11.2 Software (src/drone, src/station, 6dof-v2/src/master)
 
 - **Drone** (`drone.lua` main): `hw` (peripherals), `est` (pose → state),
