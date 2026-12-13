@@ -1,7 +1,8 @@
 -- hw.lua: the drone's peripherals.
 --
 -- Roles (saved in drone.cfg by `setup`):
---   props[1|2]  = {motor = name, gyro = name, sign = +1|-1}     1 = left, 2 = right
+--   props[1|2]  = {motor = name, gyro = name, sign = +1|-1, relay}  1 = left, 2 = right
+--                 relay (optional): a clutch relay - an RSC can't make 0 rpm, the clutch can
 --   elevons[1|2] = {motor, spring, bearing, relay, sign}         sign: motor sign that makes the bearing angle grow
 --   sensors[role] = name    roles: fwd_left fwd_nose fwd_right down tail
 --   connector = name, connRelay = name (optional: a relay that extends the connector)
@@ -140,6 +141,8 @@ function M.setProp(i, rpm, tiltDir)
     if not pr then return end
     local r = math.floor(V.clamp(rpm * (pr.sign or 1), -M.RPM_MAX, M.RPM_MAX) + 0.5)
     local mot = P[pr.motor]
+    -- clutch: relay ON = clutch disengaged = prop free (true 0 behind an RSC)
+    if pr.relay and P[pr.relay] then want("pclutch" .. i, r == 0 and "free" or "drive", function() relayAll(pr.relay, r == 0) end) end
     if mot then
         if mot.setGeneratedSpeed then want("rpm" .. i, r, function() mot.setGeneratedSpeed(r) end)
         elseif mot.setTargetSpeed then

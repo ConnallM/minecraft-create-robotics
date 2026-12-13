@@ -4,7 +4,8 @@
 --   1. each motor: which gyro bearing starts turning (a prop) or which bearing angle moves
 --      (an elevon). Props: you say left or right. Elevons: the side comes from which way...
 --      you say left or right too (the wing tip it is on, looking from behind, dorsal up).
---   2. elevon springs and clutch relays: turn each off/on and see which elevon stops.
+--   2. elevon springs and clutch relays: turn each off/on and see which elevon stops;
+--      prop clutch relays the same way (which gyro stops).
 --   3. optical sensors: cover each one when asked (or skip).
 --   4. the docking connector and the relay that powers it.
 local V = require("vec")
@@ -110,6 +111,29 @@ function S.run(hw, cfg, model)
             end
         end
     end
+    -- prop clutches (engine/RSC build): the relay that stops a prop's gyro is its clutch
+    local usedR = {}
+    for i = 1, 2 do if cfg.elevons[i] and cfg.elevons[i].relay then usedR[cfg.elevons[i].relay] = true end end
+    for i = 1, 2 do
+        local pr = cfg.props[i]
+        if pr and pr.motor and pr.gyro then
+            pr.relay = nil
+            for _, r in ipairs(hw.found.relay) do
+                if not usedR[r] and not pr.relay then
+                    hw.relayAll(r, true)
+                    spin(hw, pr.motor, 8) sleep(2)
+                    local ok, v = pcall(hw.p(pr.gyro).getRotationSpeed)
+                    spin(hw, pr.motor, 0)
+                    hw.relayAll(r, false)
+                    if ok and math.abs(tonumber(v) or 0) < 1 then
+                        pr.relay, usedR[r] = r, true
+                        print(string.format("  prop %d clutch relay %s", i, r))
+                    end
+                    sleep(1.5)
+                end
+            end
+        end
+    end
     for _, sp in ipairs(hw.found.spring) do pcall(hw.p(sp).setLimit, 0) end
 
     print("\n3. Optical sensors (" .. #hw.found.optical .. ")")
@@ -138,7 +162,10 @@ function S.run(hw, cfg, model)
     cfg.connector = hw.found.connector[1]
     print("  connector: " .. tostring(cfg.connector))
     local used = {}
-    for i = 1, 2 do if cfg.elevons[i] and cfg.elevons[i].relay then used[cfg.elevons[i].relay] = true end end
+    for i = 1, 2 do
+        if cfg.elevons[i] and cfg.elevons[i].relay then used[cfg.elevons[i].relay] = true end
+        if cfg.props[i] and cfg.props[i].relay then used[cfg.props[i].relay] = true end
+    end
     for _, r in ipairs(hw.found.relay) do
         if not used[r] then
             local a = ask("  is relay " .. r .. " the one powering the connector? (y/n)", "y")

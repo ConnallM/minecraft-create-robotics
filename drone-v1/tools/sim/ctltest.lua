@@ -13,8 +13,13 @@ local which = arg and arg[1] or "all"
 local verbose = arg and (arg[2] == "v" or arg[2] == "vv")
 local verbose2 = arg and arg[2] == "vv"
 
--- the elevon sails as built face forward; trailing flat = bearing at -90 (right, axis +z) / +90 (left)
-local EL_ZERO = {90, -90}
+-- elevon zero: 0 when the elevon sails are built flat (v5); v1-v3 built them facing forward, so
+-- trailing flat was bearing -90 (right, axis +z) / +90 (left). ELZERO=<deg> overrides.
+local EL_ZERO = {0, 0}
+for _, s in ipairs(model.sails) do
+    if s.body == "elevon_left" and math.abs(s.n[1]) > 0.9 then EL_ZERO = {90, -90} break end
+end
+if os.getenv and os.getenv("ELZERO") then local z = tonumber(os.getenv("ELZERO")) EL_ZERO = {z, -z} end
 
 local function newSim(o)
     o = o or {}

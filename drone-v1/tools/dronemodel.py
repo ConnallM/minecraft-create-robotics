@@ -1,6 +1,7 @@
 """dronemodel.py - turn the drone's schematic (.nbt) into model.lua for the flight computer.
 
-    py -I tools/dronemodel.py <schematic.nbt> <out model.lua> [--check]
+    py -I tools/dronemodel.py <schematic.nbt> <out model.lua> [--check] [--blades=8]
+    (--blades: props saved without blades get N blades in the v3 layout)
 
 Frame: the schematic's own axes ("model frame"), origin = centre of the flight
 computer block.  For the flying wing: +x = nose (the way the gyro props face),
@@ -60,6 +61,11 @@ MASS = {
     "create:white_sail": 0.25, "create:sail_frame": 0.25, "minecraft:white_wool": 0.25,
     "create:shaft": 0.5, "create:cogwheel": 0.5, "create:large_cogwheel": 0.5,
     "simulated:swivel_bearing": 0.75, "simulated:docking_connector": 1.0,
+    # #sable:light (0.5)
+    "minecraft:barrel": 0.5, "create:andesite_funnel": 0.5, "create:brass_funnel": 0.5,
+    "create:andesite_encased_shaft": 0.5, "create:andesite_encased_cogwheel": 0.5,
+    "create:andesite_encased_large_cogwheel": 0.5, "create:brass_encased_shaft": 0.5,
+    "create:brass_encased_cogwheel": 0.5, "create:brass_encased_large_cogwheel": 0.5,
 }
 def mass_of(name):
     if name in MASS: return MASS[name]
@@ -89,6 +95,21 @@ def main():
     rel = lambda p: tuple(round(v, 4) for v in sub(p, C))   # block centre relative to computer centre
 
     gyros = of("gyroscopic_propeller_bearing")
+    # --blades=N: a gyro with no blades in the schematic (saved while assembled) gets the v3 disc:
+    # wool hub + N/4 sails on each of the 4 arms, in the plane in front of the bearing
+    nb = [int(a.split("=")[1]) for a in sys.argv[1:] if a.startswith("--blades=")]
+    added = []
+    if nb:
+        for g in gyros:
+            f = DIRS[blocks[g][1].get("facing", "east")]
+            hub = add(g, f)
+            if hub in blocks: continue
+            blocks[hub] = ("minecraft:white_wool", {}); added.append(rel(hub))
+            arms = [d for d in DIRS.values() if all(d[i] * f[i] == 0 for i in range(3))]
+            for d in arms:
+                for k in range(1, nb[0] // 4 + 1):
+                    q = tuple(hub[i] + d[i] * k for i in range(3))
+                    if q not in blocks: blocks[q] = ("create:white_sail", {"facing": [n for n, v in DIRS.items() if v == f][0]})
     mechb = of("mechanical_bearing") + of("swivel_bearing")
     springs = of("torsion_spring")
     motors = of("creative_motor")
@@ -197,6 +218,9 @@ def main():
 
     # warnings
     W = []
+    for p in props:
+        if p["sails"] == 0: W.append(f"prop at {p['pos']} has NO blades in front of it (assembled when saved? the drone can't fly without them)")
+    if added: W.append(f"prop blades ASSUMED (--blades={nb[0]}): hubs {added} - check the real props")
     if not wireless: W.append("NO wireless/ender modem - the drone can't talk to anything or use GPS")
     if not gimbal: W.append("no gimbal sensor (optional)")
     for s in surfaces:
@@ -232,9 +256,10 @@ def main():
     # wiring: which peripherals the computer can reach (touching it, or touching a wired
     # modem block with its peripheral switched on that is cabled back to the computer)
     PER = ("creative_motor", "gyroscopic_propeller_bearing", "torsion_spring", "mechanical_bearing", "swivel_bearing",
-           "optical_sensor", "docking_connector", "redstone_relay", "wireless_modem", "ender_modem", "engine",
-           "rotation_speed_controller")
+           "optical_sensor", "docking_connector", "redstone_relay", "wireless_modem", "ender_modem",
+           "rotation_speed_controller")   # engines: optional (fuel readout only)
     def isnet(p): return p in blocks and blocks[p][0].split(":")[1] in ("cable", "wired_modem_full")
+    # (a cable block with cable=false is a bare modem: it only joins the net through its own side)
     def back(d): return [k for k, v in DIRS.items() if v == tuple(-x for x in d)][0]
     def links(p):
         n, pr = blocks[p]
@@ -253,6 +278,9 @@ def main():
     for p in net:
         if blocks[p][0].endswith("wired_modem_full") and blocks[p][1].get("peripheral") == "true":
             reach |= {add(p, d) for d in DIRS.values() if add(p, d) in blocks}
+        md = blocks[p][1].get("modem", "none")          # a modem on a cable: "<side>_(on|off)[_peripheral]"
+        if blocks[p][0].endswith(":cable") and md.endswith("_peripheral"):
+            reach.add(add(p, DIRS[md.split("_")[0]]))
     unwired = sorted((blocks[p][0].split(":")[1], rel(p)) for p in blocks if any(k in blocks[p][0] for k in PER) and p not in reach)
     for n, p in unwired:
         W.append(f"not wired to the computer: {n} at {p} (needs a wired modem block touching it, peripheral on, cabled back)")

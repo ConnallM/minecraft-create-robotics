@@ -559,6 +559,35 @@ The masses are estimates (22 cables + 9 wired modems = 31 of the 90.5, counted
 as 1.0 each; Sable has no entry for them), so measure the real COM in game with
 the drone's `balance` command (GPS fixes while still; `balance save` uses it).
 
+### 11.1c Survival drivetrain (`flying_wing_v5.nbt`, 2026-12-13; v4 = v5 without the RSC cables)
+
+model.lua is now generated from v5 with `--blades=8` (the props were saved
+without blades, probably assembled; the v3 disc is assumed). Changes from v3:
+
+- **Drive:** 7 red portable engines on one gearbox line → 4 RSCs (one per prop,
+  one per elevon) → encased chain drives → a clutch each → prop shaft / torsion
+  spring. A portable engine runs at 32 rpm (64 superheated) with 64 SU/rpm
+  capacity, ~2 kSU each, ~14 kSU for 7; the props need 2 SU/rpm each (~280 SU
+  at hover), the springs 16 SU/rpm, so one engine would carry it. The engines'
+  directions must agree (mixed facings; check for a speed conflict).
+- **Refuelling:** 2 barrels → brass funnels → depots → a mechanical arm feeding
+  the engines (Simulated registers a portable engine arm point; Sable drops arm
+  points that are not on the same sub-level or out of range).
+- **Prop clutch relays:** hw.lua `props[i].relay` frees the prop when the
+  command is 0 rpm (an RSC can't make 0); `drone setup` finds them.
+- **Elevon sails built flat** (axis y): elevon zero is 0 (drone.lua derives it).
+- **Wiring:** everything is on the network (dronemodel.py now also follows
+  modems on cables, `modem=<side>_..._peripheral`). A bare modem at
+  (−1, −1, 6) beside the right wingtip sensor is unconnected (harmless).
+- **Connector:** still nothing to power it (no relay touches it); the optical
+  sensor no longer touches it.
+- **Mass ~127.5** (with blades); COM (−1.90, +0.04) vs sail centroid −1.88 and
+  axles 0: in the window. Hover ~138 rpm (T/W ~2 at 256 rpm).
+
+Sim (ctltest.lua, generated model): 8/9; hover kick recovery 25°+spin is at the
+limit (pos err 1.51 vs 1.5, props saturate at 256 rpm). COM sweep (blade-less
+inertia): −2.05 9/9, −1.75 7/9 (cruise fails), y −0.12 9/9, y +0.15 8/9.
+
 ### 11.2 Software (src/drone, src/station, 6dof-v2/src/master)
 
 - **Drone** (`drone.lua` main): `hw` (peripherals), `est` (pose → state),
