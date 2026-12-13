@@ -620,6 +620,25 @@ Sim (ctltest.lua): 3 lit engines, known: translate passes with no overstress (lo
 6.1 kSU, props capped 156 rpm); 7 -> 3 engines unseen during a hard climb: 1 tick seized,
 capacity learned 5,936 (true 6,144), recovers.
 
+### 11.1e v6 + stressometer (in game, not exported; 2026-12-13)
+
+The full wired modem behind the computer was replaced by a stressometer (Create stress
+gauge). `hw` finds it (`getStress`/`getStressCapacity`, free reads) and `power` then uses the
+real capacity, counts what it doesn't model (the arm) as `other`, and stops guessing the
+capacity; with unwired engines the lit count for fuel = capacity / 2,048. **That modem was
+the docking connector's only link**: the cable under it (model (−1, −1, 0)) now goes nowhere,
+so the drone can't see the latch. Re-link it, e.g. cables at (−1, −1, 1) and (0, −1, 1) into
+the full modem at (0, 0, 1) (computer at the origin, +x nose, +y dorsal, +z right).
+
+Found while testing the whole program offline (dronetest/setuptest):
+- an RSC set to 0 by a computer outputs 0 (only its GUI skips 0): the old "0 -> 1 rpm"
+  workaround is gone (it would have crept the elevons 6 deg/s into their spring limits).
+- prop clutches only free the prop when disarmed (the controller can ask 0 for a tick).
+- `hw.safe()` now stops RSC-driven elevons too.
+- model.sensors is a list: sensorsToMap and the setup prompts used its indices as roles
+  (the obstacle map was never fed). Fixed.
+- setup: one clutch relay per elevon; re-running setup finds springs/relays again.
+
 ### 11.2 Software (src/drone, src/station, 6dof-v2/src/master)
 
 - **Drone** (`drone.lua` main): `hw` (peripherals), `est` (pose → state),
@@ -655,18 +674,21 @@ arm keeps holding until the next launch.
 
 | test | command (from drone-v1/tools/sim) | result |
 |---|---|---|
-| controller scenarios (hover, kick, translate, yaw, cruise, turn, wrong model + learning) | `COMX=-1.92 COMY=0 py -I runlua.py ctltest.lua all` (v3; `MODEL=<file>` for another airframe) | all pass with the COM moved; 4/9 as built |
+| controller scenarios (hover, kick, translate, yaw, cruise, turn, wrong model + learning, 3 engines, unseen flameout) | `py -I runlua.py ctltest.lua all` (`MODEL=<file>`, `COMX/COMY` to vary) | v6: 10/11, hover kick recovery at its limit (1.54 vs 1.5) |
+| the real drone.lua, closed loop: boot docked, setdock, launch, hold, goto, 4 engines lost (stressometer), low fuel -> RTH, dock hold, latch, spin-down | `py -I runlua.py dronetest.lua [v]` | all pass, never overstressed (peak 85%) |
+| `drone setup` against fake v6 hardware (RSCs, clutch relays, springs that spring back) | `py -I runlua.py setuptest.lua [v]` | all pass |
 | station launch / goto / recover / replay against scripted drone + arm | `py -I runlua.py stationtest.lua [show]` | all pass |
 | arm kept dock + station release | `py -I tools/sim/docksim.py . "dock ship nocal keep" SCEN=ship REPORT=1 REPORT_DELAY=0.5 RELEASE_AT=25` (6dof-v2/src/master) | latched, held, released, backed out |
 | arm regression | `py -I tools/checkall.py` (6dof-v2/src/master) | 10/16, the same 6 failures as before these changes |
 
 ### 11.4 First flight checklist
 
-1. Fix 11.1 items 1–4. Re-export the schematic; `py -I tools/dronemodel.py
-   flying_wing.nbt src/drone/model.lua`; balance line must show both offsets in
-   range and no "not wired" warnings. Then check the real COM with `balance`.
-2. `tools/deploy.py` (drone, station); on the drone run `setup` (pairs props,
-   elevons, springs, sensors, connector), then `drone`.
+1. Props assembled with blades; the docking connector cabled back (11.1e) and
+   given a relay if the arm's connector can't latch alone. Fuel in the barrels.
+   Then check the real COM with `balance`.
+2. `tools/deploy.py` (drone, station); on the drone run `drone setup` (pairs props,
+   prop + elevon clutch relays, springs, sensors, connector), then `drone`; `power`
+   must show the stressometer's capacity and a fuel time.
 3. On the arm, hold the drone with `dock drone keep`. On the drone, `setdock`.
 4. `bench props`, `bench elevons` (signs and thrust scale; written to drone.cfg).
 5. Short hops over water: `launch`, `hold`, `descend`/`kill`; then `recover`.

@@ -2,7 +2,7 @@
 --
 -- Roles (saved in drone.cfg by `setup`):
 --   props[1|2]  = {motor = name, gyro = name, sign = +1|-1, relay}  1 = left, 2 = right
---                 relay (optional): a clutch relay - an RSC can't make 0 rpm, the clutch can
+--                 relay (optional): a clutch relay - disengaged while disarmed, so the prop is free
 --   elevons[1|2] = {motor, spring, bearing, relay, sign}         sign: motor sign that makes the bearing angle grow
 --   sensors[role] = name    roles: fwd_left fwd_nose fwd_right down tail
 --   connector = name, connRelay = name (optional: a relay that extends the connector)
@@ -34,12 +34,13 @@ local function has(p, ...) for _, m in ipairs({...}) do if type(p[m]) ~= "functi
 function M.init(cfg, logger)
     log = logger or log
     M.cfg = cfg
-    M.found = {gyro = {}, motor = {}, rsc = {}, spring = {}, bearing = {}, relay = {}, optical = {}, connector = {}, engine = {}, inv = {}}
+    M.found = {gyro = {}, motor = {}, rsc = {}, spring = {}, bearing = {}, relay = {}, optical = {}, connector = {}, engine = {}, inv = {}, gauge = {}}
     for _, name in ipairs(peripheral.getNames()) do
         local p = peripheral.wrap(name)
         local t = peripheral.getType(name)
         P[name] = p
-        if p and has(p, "setManualTarget") then table.insert(M.found.gyro, name)
+        if p and has(p, "getStress", "getStressCapacity") then table.insert(M.found.gauge, name)   -- stressometer
+        elseif p and has(p, "setManualTarget") then table.insert(M.found.gyro, name)
         elseif p and has(p, "setGeneratedSpeed") then table.insert(M.found.motor, name)
         elseif p and has(p, "setTargetSpeed", "getTargetSpeed") then table.insert(M.found.rsc, name)
         elseif p and has(p, "setLimit", "isRunning") then table.insert(M.found.spring, name)
@@ -54,9 +55,9 @@ function M.init(cfg, logger)
         end
     end
     for k, v in pairs(M.found) do if type(v) == "table" then table.sort(v) end end
-    log("HW found gyro=%d motor=%d rsc=%d spring=%d bearing=%d relay=%d optical=%d connector=%d engine=%d inv=%d wireless=%s",
+    log("HW found gyro=%d motor=%d rsc=%d spring=%d bearing=%d relay=%d optical=%d connector=%d engine=%d inv=%d gauge=%d wireless=%s",
         #M.found.gyro, #M.found.motor, #M.found.rsc, #M.found.spring, #M.found.bearing, #M.found.relay,
-        #M.found.optical, #M.found.connector, #M.found.engine, #M.found.inv, tostring(M.found.wireless))
+        #M.found.optical, #M.found.connector, #M.found.engine, #M.found.inv, #M.found.gauge, tostring(M.found.wireless))
     return M.found
 end
 
@@ -155,6 +156,16 @@ function M.read()
         end
         kin.enginesLit, kin.engineCap = lit, cap
     end
+    -- a stressometer on the drivetrain: the network's real load and capacity (free reads)
+    local gg = M.found.gauge[1] and P[M.found.gauge[1]]
+    if gg then
+        local ok1, ld = pcall(gg.getStress)
+        local ok2, cp = pcall(gg.getStressCapacity)
+        if ok1 and ok2 and tonumber(ld) and tonumber(cp) then
+            kin.gaugeLoad, kin.gaugeCap = tonumber(ld), tonumber(cp)
+            if kin.gaugeCap > 0 and kin.gaugeLoad > kin.gaugeCap then kin.over = true end
+        end
+    end
     S.kin = kin
     local cn = c.connector and P[c.connector]
     if cn then
@@ -189,12 +200,14 @@ function M.setProp(i, rpm, tiltDir)
     if M.power then rpm = V.sign(rpm) * M.power.propRpm(i, rpm) end      -- within the stress budget
     local r = math.floor(V.clamp(rpm * (pr.sign or 1), -M.RPM_MAX, M.RPM_MAX) + 0.5)
     local mot = P[pr.motor]
-    -- clutch: relay ON = clutch disengaged = prop free (true 0 behind an RSC)
-    if pr.relay and P[pr.relay] then want("pclutch" .. i, r == 0 and "free" or "drive", function() relayAll(pr.relay, r == 0) end) end
+    -- clutch: relay ON = clutch disengaged = prop free. Only when disarmed: in flight the
+    -- controller may ask 0 for a tick, and the RSC does that by itself
+    local free = r == 0 and not M.armed
+    if pr.relay and P[pr.relay] then want("pclutch" .. i, free and "free" or "drive", function() relayAll(pr.relay, free) end) end
     if mot then
         if mot.setGeneratedSpeed then want("rpm" .. i, r, function() mot.setGeneratedSpeed(r) end)
         elseif mot.setTargetSpeed then
-            if r == 0 then r = 1 end
+            -- an RSC set to 0 from a computer outputs 0 (only its GUI skips 0)
             want("rpm" .. i, r, function() mot.setTargetSpeed(r) end)
         end
     end
@@ -235,8 +248,7 @@ function M.setElevon(i, deg)
     if sp then want("lim" .. i, lim, function() sp.setLimit(lim) end) end
     if mot and mot.setGeneratedSpeed then want("erpm" .. i, rpm, function() mot.setGeneratedSpeed(rpm) end)
     elseif mot and mot.setTargetSpeed then
-        local r = rpm == 0 and 1 or rpm
-        want("erpm" .. i, r, function() mot.setTargetSpeed(r) end)
+        want("erpm" .. i, rpm, function() mot.setTargetSpeed(rpm) end)
     end
     -- clutch: relay OFF = clutch engaged (a powered Create clutch disconnects)
     if el.relay and P[el.relay] then want("clutch" .. i, M.armed and "on" or "off", function() relayAll(el.relay, not M.armed) end) end
@@ -263,7 +275,8 @@ function M.safe()
         local el = M.cfg.elevons and M.cfg.elevons[i]
         if el then
             local mot = P[el.motor]
-            if mot and mot.setGeneratedSpeed then want("erpm" .. i, 0, function() mot.setGeneratedSpeed(0) end) end
+            if mot and mot.setGeneratedSpeed then want("erpm" .. i, 0, function() mot.setGeneratedSpeed(0) end)
+            elseif mot and mot.setTargetSpeed then want("erpm" .. i, 0, function() mot.setTargetSpeed(0) end) end
             if el.relay and P[el.relay] then want("clutch" .. i, "off", function() relayAll(el.relay, true) end) end
         end
     end

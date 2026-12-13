@@ -24,7 +24,7 @@ local function spin(hw, name, rpm)
     local m = hw.p(name)
     if not m then return end
     if m.setGeneratedSpeed then pcall(m.setGeneratedSpeed, rpm)
-    elseif m.setTargetSpeed then pcall(m.setTargetSpeed, rpm == 0 and 1 or rpm) end
+    elseif m.setTargetSpeed then pcall(m.setTargetSpeed, rpm) end          -- 0 from a computer is 0
 end
 
 local function readAll(hw)
@@ -90,6 +90,7 @@ function S.run(hw, cfg, model)
     for i = 1, 2 do
         local el = cfg.elevons[i]
         if el and el.motor then
+            el.spring, el.relay = nil, nil                  -- found again (a re-run after a rebuild)
             for _, sp in ipairs(hw.found.spring) do
                 -- limit 0 on this spring: if it is this elevon's, the bearing won't move
                 for _, o in ipairs(hw.found.spring) do pcall(hw.p(o).setLimit, o == sp and 0 or 90) end
@@ -100,6 +101,7 @@ function S.run(hw, cfg, model)
                 sleep(1.5)
             end
             for _, r in ipairs(hw.found.relay) do
+              if not el.relay then
                 hw.relayAll(r, true)                         -- a powered clutch disengages
                 local a0 = readAll(hw).bearing[el.bearing]
                 for _, o in ipairs(hw.found.spring) do pcall(hw.p(o).setLimit, 90) end
@@ -108,6 +110,7 @@ function S.run(hw, cfg, model)
                 hw.relayAll(r, false)
                 if math.abs(V.wrap180(a1 - a0)) < 1 then el.relay = r print(string.format("  elevon %d clutch relay %s", i, r)) end
                 sleep(1.5)
+              end
             end
         end
     end
@@ -140,7 +143,7 @@ function S.run(hw, cfg, model)
     cfg.sensors = cfg.sensors or {}
     for _, o in ipairs(hw.found.optical) do pcall(hw.p(o).setRange, 64) end
     local roles = {}
-    for role in pairs(model.sensors or {}) do roles[#roles + 1] = role end
+    for _, sd in ipairs(model.sensors or {}) do roles[#roles + 1] = sd.role end   -- a list of {role, pos, dir}
     table.sort(roles)
     for _, role in ipairs(roles) do
         local a = ask(string.format("  cover the %s sensor (hand or block close in front), then Enter - or 's' to skip", role), "")

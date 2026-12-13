@@ -9,6 +9,9 @@
 -- Over capacity the whole network seizes (every rpm 0: no thrust). So: the props get the
 -- budget first; the elevons get what is left, and only run fast when far from where they are
 -- going (holding a deflection needs only a slow turn against the spring's limit).
+-- A stressometer (Create stress gauge) on the network, if wired, gives the real load and
+-- capacity every tick: the capacity is then read, not guessed, and whatever the model doesn't
+-- count (the arm, friction-free extras) is measured as `other` (load - modelled consumers).
 -- Every Avionics kinetic peripheral reads getStressImpact() (SU/rpm), getSpeed() and
 -- isOverstressed() for free, so the impacts are measured, and an overstress is seen the tick
 -- it happens: the elevons drop to 1 rpm, the props to 85% until it clears, and the capacity
@@ -70,6 +73,7 @@ local function capacity()
     if st.enginesLit then cap = st.enginesLit * P.ENGINE_SU
     else cap = P.engines * P.ENGINE_SU end
     if st.engineCap and st.engineCap > 0 then cap = st.engineCap end     -- measured from wired engines
+    if st.gaugeCap then return st.gaugeCap end                           -- stressometer: the real thing
     if P.capLearned then cap = math.min(cap, P.capLearned) end
     return cap
 end
@@ -82,9 +86,18 @@ function P.update(hs, now)
         if k.kElev and k.kElev[i] and k.kElev[i] > 0 then P.kElev[i] = k.kElev[i] end
     end
     st.enginesLit, st.engineCap = k.enginesLit, k.engineCap
+    st.gaugeCap = (k.gaugeCap and k.gaugeCap > 0) and k.gaugeCap or nil
     st.cap = capacity()
-    st.budget = st.cap * P.MARGIN - P.ARM
-    st.load = P.ARM + P.kProp[1] * cmdRpm[1] + P.kProp[2] * cmdRpm[2] + P.kElev[1] * cmdErpm[1] + P.kElev[2] * cmdErpm[2]
+    local mine = P.kProp[1] * cmdRpm[1] + P.kProp[2] * cmdRpm[2] + P.kElev[1] * cmdErpm[1] + P.kElev[2] * cmdErpm[2]
+    if k.gaugeLoad and st.gaugeCap then
+        -- what the gauge sees beyond the props and elevons (the arm etc.), smoothed; the
+        -- writes land a tick after they are counted, so only follow it slowly
+        st.other = V.clamp((st.other or P.ARM) + 0.05 * ((k.gaugeLoad - mine) - (st.other or P.ARM)), 0, st.cap)
+        st.gaugeLoad = k.gaugeLoad
+    end
+    local other = st.other or P.ARM
+    st.budget = st.cap * P.MARGIN - other
+    st.load = other + mine
     -- the props may use what is left after both elevons at their slowest
     local reserve = (P.kElev[1] + P.kElev[2]) * P.ELEV_MIN
     st.propMax = V.clamp((st.budget - reserve) / (P.kProp[1] + P.kProp[2]), 0, P.RPM_MAX)
@@ -93,9 +106,9 @@ function P.update(hs, now)
             st.overN = st.overN + 1
             -- the network seized at this load: the real capacity is below it
             local learned = st.load * 0.95
-            if not P.capLearned or learned < P.capLearned then P.capLearned = learned end
+            if not st.gaugeCap and (not P.capLearned or learned < P.capLearned) then P.capLearned = learned end
             log("STRESS", "OVERSTRESSED at load %.0f SU (cap guess %.0f) - shedding; capacity now %.0f",
-                st.load, st.cap, P.capLearned)
+                st.load, st.cap, P.capLearned or st.cap)
         end
         st.shedUntil = now + P.SHED_S
         st.propMax = math.min(st.propMax, math.max(cmdRpm[1], cmdRpm[2]) * 0.85)
@@ -116,7 +129,7 @@ end
 
 -- the elevon rpm hw may command for an error of err degrees (abs; 0 = stopped)
 function P.elevRpm(i, err, stopped)
-    if stopped then cmdErpm[i] = 1 return 0 end           -- RSC at 1 rpm, spring limit 0
+    if stopped then cmdErpm[i] = 0 return 0 end           -- RSC at 0, spring limit 0
     local st = P.state
     local want = P.elevWant(err)
     if st.shed then want = 1 end
@@ -167,11 +180,18 @@ function P.readFuel(invs, engines, now)
         if okl and l then lit = lit + 1 end
     end
     local burning = n > 0 and lit or P.engines
+    if n == 0 and P.state.gaugeCap then          -- stressometer: capacity says how many are lit
+        burning = math.max(1, math.floor(P.state.gaugeCap / P.ENGINE_SU + 0.5))
+        lit = burning
+    end
     local f = P.fuel
-    f.ticks, f.items, f.unknown, f.engineTicks, f.lit = ticks + (engTicks or 0), items, unknown, engTicks, n > 0 and lit or nil
+    f.ticks, f.items, f.unknown, f.engineTicks, f.lit = ticks + (engTicks or 0), items, unknown, engTicks,
+        (n > 0 or P.state.gaugeCap) and lit or nil
     f.secs = burning > 0 and (f.ticks / burning / 20) or 0
     f.t = now
     return f
 end
+
+function P.commanded() return {cmdRpm[1], cmdRpm[2]}, {cmdErpm[1], cmdErpm[2]} end
 
 return P

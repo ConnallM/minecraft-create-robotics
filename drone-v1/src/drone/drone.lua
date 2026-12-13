@@ -211,8 +211,8 @@ D.runCommand = runCommand
 -- ------------------------------------------------------------------ one control tick
 local function sensorsToMap(s, sens)
     local m = D.model
-    for role, sd in pairs(m.sensors or {}) do
-        local d = sens[role]
+    for _, sd in ipairs(m.sensors or {}) do          -- model.sensors is a list of {role, pos, dir}
+        local d = sens[sd.role]
         if d and type(d) == "number" and d > 0.3 then
             local p = E.worldOf(sd.pos)
             local dir = E.worldDir(sd.dir)

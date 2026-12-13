@@ -1,0 +1,166 @@
+-- dronetest.lua: the real drone.lua in the CC stub, flying the flight sim through fake
+-- peripherals (RSCs, clutch relays, gyro bearings, torsion springs, elevon bearings,
+-- stressometer, fuel barrels, connector). Closed loop, as in game:
+--   boot docked on the arm -> setdock -> launch (spin-up, arm lets go) -> hold -> goto ->
+--   engines drop to 3 (the stressometer shows it) -> fuel runs low -> RTH -> dock hold ->
+--   the arm latches -> spin-down -> DOCKED.
+--   python -I runlua.py dronetest.lua [v]
+local say = print
+local CC = dofile(SIMDIR .. "ccstub.lua")
+package.path = SIMDIR .. "../../../6dof-v2/src/master/?.lua;" .. package.path
+local verbose = arg and arg[1] == "v"
+local V = require("vec")
+local FS = require("flightsim")
+
+local model = dofile(SRCDIR .. "model.lua")
+local realDofile = dofile
+dofile = function(p) if p == "model.lua" then return realDofile(SRCDIR .. "model.lua") end return realDofile(p) end
+
+CC.id = 130
+CC.addModem()
+local NOSE_UP = V.qaxis({0, 0, 1}, math.pi / 2)
+local HOME = {0, 80, 0}
+local ENGINE_SU = 64 * 32
+
+-- ---------------------------------------------------------------- the physics + the hardware state
+local hwst = {rsc = {0, 0, 0, 0}, free = {false, false, false, false}, lim = {0, 0}, dir = {{1, 0, 0}, {1, 0, 0}},
+              held = true, conn = "arm_conn", coal = 64}
+local sim
+sim = FS.new{srcdir = SRCDIR, model = model, elZero = {0, 0}, pos = HOME, q = NOSE_UP,
+             capacity = 7 * ENGINE_SU, ground = 40,
+             elevRpm = function(i, err) return sim.cmd.erpm and sim.cmd.erpm[i] or 0 end}   -- same tick as the props
+
+local function simCmd()
+    -- props: RSC 1/2 through clutch relays 1/2; elevons: RSC 3/4 (spring limit = how far)
+    local c = {rpm = {}, dir = {}, el = {}, erpm = {}}
+    for i = 1, 2 do
+        c.rpm[i] = hwst.free[i] and 0 or math.abs(hwst.rsc[i])
+        c.dir[i] = hwst.dir[i]
+        local r = hwst.rsc[2 + i]
+        c.el[i] = (hwst.free[2 + i] or math.abs(r) <= 1) and 0 or V.sign(r) * hwst.lim[i]
+        c.erpm[i] = hwst.free[2 + i] and 0 or math.abs(r)
+    end
+    return c
+end
+
+local stats = {maxLoadFrac = 0, overTicks = 0, minY = 1e9, maxAttDeg = 0}
+sublevel = {
+    getLogicalPose = function()
+        sleep(0.05)                                   -- a main-thread call: one game tick
+        local pose = sim:tick(simCmd())
+        if hwst.held then                             -- on the arm: rigidly held at the dock
+            sim.p, sim.v, sim.w, sim.q = V.copy(hwst.heldAt or HOME), {0, 0, 0}, {0, 0, 0}, NOSE_UP
+            pose = sim:pose()
+        end
+        if sim.load and sim.capacity then stats.maxLoadFrac = math.max(stats.maxLoadFrac, sim.load / sim.capacity) end
+        stats.overTicks = sim.overTicks
+        stats.minY = math.min(stats.minY, sim.p[2])
+        return pose
+    end,
+    getMass = function() return model.mass end,
+}
+gps = {locate = function() return nil end}
+
+-- ---------------------------------------------------------------- fake peripherals
+local function add(name, ty, obj) CC.periph[name] = {type = ty, obj = obj} end
+local function rsc(i)
+    return {setTargetSpeed = function(r) hwst.rsc[i] = r end, getTargetSpeed = function() return hwst.rsc[i] end,
+            getStressImpact = function() return 0 end, isOverstressed = function() return sim.over end}
+end
+local function relay(i)
+    return {setOutput = function(side, on) hwst.free[i] = on end, getInput = function() return false end,
+            getOutput = function() return hwst.free[i] end}
+end
+for i = 1, 4 do add("rsc_" .. i, "Create_RotationSpeedController", rsc(i)) add("relay_" .. i, "redstone_relay", relay(i)) end
+for i = 1, 2 do
+    add("gyro_" .. i, "gyroscopic_propeller_bearing", {
+        setManualTarget = function(t) hwst.dir[i] = V.unit({t[1], t[2], t[3]}, {1, 0, 0}) end,
+        getRotationSpeed = function() return sim.rpm[i] end, getThrust = function() return sim.thrust and sim.thrust[i] or 0 end,
+        getTiltAngle = function() return 0 end, getBlockNormal = function() return {1, 0, 0} end,
+        getStressImpact = function() return 2 * (model.props[i].sails or 8) end, isOverstressed = function() return sim.over end,
+        getSpeed = function() return sim.rpm[i] end})
+    add("spring_" .. i, "torsion_spring", {setLimit = function(l) hwst.lim[i] = l end, isRunning = function() return true end,
+        getStressImpact = function() return 16 end, isOverstressed = function() return sim.over end})
+    add("bearing_" .. i, "mechanical_bearing", {getAngle = function() return sim.el[i] end, assemble = function() end,
+        getStressImpact = function() return 4 end, isOverstressed = function() return sim.over end})
+end
+add("stressometer_0", "Create_Stressometer", {getStress = function() return sim.load or 0 end,
+    getStressCapacity = function() return sim.capacity end})
+add("connector_0", "docking_connector", {getConnectedName = function() return hwst.conn end})
+local function barrel() return {size = function() return 27 end,
+    list = function() return hwst.coal > 0 and {[1] = {name = "minecraft:coal", count = hwst.coal}} or {} end} end
+add("barrel_0", "minecraft:barrel", barrel())
+add("barrel_1", "minecraft:barrel", {size = function() return 27 end, list = function() return {} end})
+
+-- drone.cfg as `drone setup` would write it
+CC.files["drone.cfg"] = textutils.serialise({
+    props = {{motor = "rsc_1", gyro = "gyro_1", sign = 1, relay = "relay_1"}, {motor = "rsc_2", gyro = "gyro_2", sign = 1, relay = "relay_2"}},
+    elevons = {{motor = "rsc_3", spring = "spring_1", bearing = "bearing_1", relay = "relay_3", sign = 1},
+               {motor = "rsc_4", spring = "spring_2", bearing = "bearing_2", relay = "relay_4", sign = 1}},
+    connector = "connector_0", sensors = {}})
+
+-- ---------------------------------------------------------------- the station + the arm (scripted)
+local ST = 200
+local seq = 0
+local acks, events = {}, {}
+local function cmd(line) seq = seq + 1 CC.deliver(ST, {line = line, seq = seq}, "dr_cmd") return seq end
+CC.net = function(to, m, proto)
+    if proto == "dr_ack" then acks[m.seq] = m
+        if verbose then say(string.format("%6.2f ack %s %s %s", CC.T, tostring(m.seq), tostring(m.ok), tostring(m.msg))) end
+    elseif proto == "dr_event" then
+        events[#events + 1] = string.format("%6.2f %s %s", CC.T, tostring(m.kind), tostring(m.text))
+        if verbose then say(events[#events]) end
+    end
+end
+
+local N = nil
+local phase = "boot"
+local marks = {}
+local function mark(k) if not marks[k] then marks[k] = CC.T if verbose then say(string.format("%6.2f == %s", CC.T, k)) end end end
+local ping = 0
+CC.tick = function(T)
+    N = N or package.loaded["nav"]
+    if T - ping >= 1 then ping = T CC.deliver(ST, {cmd = "ping"}, "dr_cmd") end
+    if not N then return end
+    if phase == "boot" and T > 1 then cmd("setdock") phase = "setdock" end
+    if phase == "setdock" and T > 2 then cmd("launch") phase = "launching" end
+    if phase == "launching" and N.mode == "PRELAUNCH" and N.ready then
+        mark("ready") hwst.held, hwst.conn = false, "" phase = "flying"            -- the arm lets go
+    end
+    if phase == "flying" and N.mode == "HOLD" then mark("hold") phase = "hold" marks.holdT = T end
+    if phase == "hold" and T > marks.holdT + 4 then cmd("goto 14 84 6") phase = "goto" end
+    if phase == "goto" and N.mode == "HOLD" and N.goal then mark("arrived") phase = "arrived" marks.arrT = T end
+    if phase == "arrived" and T > marks.arrT + 2 then sim.capacity = 3 * ENGINE_SU mark("4 engines out") phase = "lowpower" marks.lpT = T end
+    if phase == "lowpower" and T > marks.lpT + 4 then hwst.coal = 3 mark("fuel drained") phase = "lowfuel" end
+    if phase == "lowfuel" and N.after == "DOCKHOLD" then mark("rth") phase = "rth" end
+    if phase == "rth" and N.mode == "DOCKHOLD" and N.ready then
+        mark("steady at dock") hwst.conn = "arm_conn" hwst.heldAt = V.copy(sim.p) hwst.held = true phase = "latched"
+    end
+    if phase == "latched" and N.mode == "DOCKED" then mark("docked") phase = "done" end
+    if phase == "done" and not marks.quitSent then marks.quitSent = true cmd("quit") end
+end
+
+local ok, err = CC.run(function() dofile(SRCDIR .. "drone.lua") end, 240)
+say(string.format("run ended: %s %s at T=%.1f", tostring(ok), tostring(err), CC.T))
+
+-- ---------------------------------------------------------------- checks
+local errs = {}
+for _, e in ipairs(events) do if e:find("ERROR") or e:find("FATAL") then errs[#errs + 1] = e end end
+local files = {}
+for k in pairs(CC.files) do files[#files + 1] = k end
+table.sort(files)
+local function check(name, cond, extra) say(string.format("%-34s %s %s", name, cond and "PASS" or "FAIL", extra or "")) return cond end
+local all = true
+all = check("drone.lua ran and quit cleanly", ok, ok and "" or tostring(err)) and all
+all = check("no ERROR/FATAL events", #errs == 0, errs[1] or "") and all
+all = check("launched (spin-up ready, released)", marks.ready ~= nil, marks.ready and string.format("ready at %.1fs", marks.ready) or "") and all
+all = check("hold after launch", marks.hold ~= nil) and all
+all = check("goto arrived", marks.arrived ~= nil) and all
+all = check("never overstressed", stats.overTicks == 0, string.format("max load %.0f%% of capacity", stats.maxLoadFrac * 100)) and all
+all = check("low fuel -> RTH", marks.rth ~= nil) and all
+all = check("dock hold steady + latched", marks["steady at dock"] ~= nil) and all
+all = check("spun down to DOCKED", marks.docked ~= nil) and all
+all = check("never fell", stats.minY > HOME[2] - 3, string.format("min y %.1f", stats.minY)) and all
+all = check("flight log written", (function() for _, f in ipairs(files) do if f:find("flight") then return true end end end)(), table.concat(files, " ")) and all
+if not all or verbose then for _, e in ipairs(events) do if verbose or e:find("STRESS") or e:find("FUEL") or e:find("FAILSAFE") or e:find("MODE") or e:find("ERROR") then say("  " .. e) end end end
+say(all and "ALL PASS" or "SOME FAILED")
