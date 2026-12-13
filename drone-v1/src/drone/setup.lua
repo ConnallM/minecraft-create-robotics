@@ -169,13 +169,27 @@ function S.run(hw, cfg, model)
         if cfg.elevons[i] and cfg.elevons[i].relay then used[cfg.elevons[i].relay] = true end
         if cfg.props[i] and cfg.props[i].relay then used[cfg.props[i].relay] = true end
     end
+    -- a docking connector locks only while it is redstone-powered: it needs a relay of its own
+    cfg.connRelay = nil
+    local spare = 0
     for _, r in ipairs(hw.found.relay) do
         if not used[r] then
-            local a = ask("  is relay " .. r .. " the one powering the connector? (y/n)", "y")
+            spare = spare + 1
+            print("  powering relay " .. r .. " for 2 s - watch the connector")
+            hw.relayAll(r, true)
+            sleep(2)
+            hw.relayAll(r, false)
+            local a = ask("  did the connector extend? (y/n)", "y")
             if a:sub(1, 1):lower() == "y" then cfg.connRelay = r break end
         end
     end
-    print("\nDone. Next, with the drone on the arm: 'drone bench props' and 'drone bench elevons'.")
+    if not cfg.connRelay then
+        print(spare == 0 and "  NO spare relay: put a redstone relay (cabled to the network) touching only the"
+            or "  none of the spare relays moved it: put a relay touching only the")
+        print("  connector and run setup again - an unpowered connector never locks.")
+    else print("  connector relay: " .. cfg.connRelay) end
+    print("\nDone. Next: station 'dock' (move the drone into the arm's reach), then")
+    print("'bench props' and 'bench elevons' while docked.")
     return cfg
 end
 

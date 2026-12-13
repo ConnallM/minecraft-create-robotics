@@ -24,7 +24,7 @@ local ENGINE_SU = 64 * 32
 
 -- ---------------------------------------------------------------- the physics + the hardware state
 local hwst = {rsc = {0, 0, 0, 0}, free = {false, false, false, false}, lim = {0, 0}, dir = {{1, 0, 0}, {1, 0, 0}},
-              held = true, conn = "arm_conn", coal = 64}
+              held = true, conn = "", coal = 64, connPow = false}
 local sim
 sim = FS.new{srcdir = SRCDIR, model = model, elZero = {0, 0}, pos = HOME, q = NOSE_UP,
              capacity = 7 * ENGINE_SU, ground = 40,
@@ -87,6 +87,7 @@ end
 add("stressometer_0", "Create_Stressometer", {getStress = function() return sim.load or 0 end,
     getStressCapacity = function() return sim.capacity end})
 add("connector_0", "docking_connector", {getConnectedName = function() return hwst.conn end})
+add("relay_c", "redstone_relay", {setOutput = function(_, on) hwst.connPow = on end})
 local function barrel() return {size = function() return 27 end,
     list = function() return hwst.coal > 0 and {[1] = {name = "minecraft:coal", count = hwst.coal}} or {} end} end
 add("barrel_0", "minecraft:barrel", barrel())
@@ -97,7 +98,7 @@ CC.files["drone.cfg"] = textutils.serialise({
     props = {{motor = "rsc_1", gyro = "gyro_1", sign = 1, relay = "relay_1"}, {motor = "rsc_2", gyro = "gyro_2", sign = 1, relay = "relay_2"}},
     elevons = {{motor = "rsc_3", spring = "spring_1", bearing = "bearing_1", relay = "relay_3", sign = 1},
                {motor = "rsc_4", spring = "spring_2", bearing = "bearing_2", relay = "relay_4", sign = 1}},
-    connector = "connector_0", sensors = {}})
+    connector = "connector_0", connRelay = "relay_c", sensors = {}})
 
 -- ---------------------------------------------------------------- the station + the arm (scripted)
 local ST = 200
@@ -122,8 +123,23 @@ CC.tick = function(T)
     N = N or package.loaded["nav"]
     if T - ping >= 1 then ping = T CC.deliver(ST, {cmd = "ping"}, "dr_cmd") end
     if not N then return end
-    if phase == "boot" and T > 1 then cmd("setdock") phase = "setdock" end
-    if phase == "setdock" and T > 2 then cmd("launch") phase = "launching" end
+    -- boots unlatched: PARKED, launch refused; the arm latches it -> DOCKED, connector powered
+    if phase == "boot" and T > 0.5 then
+        if N.mode == "PARKED" then mark("parked at boot") end
+        marks.refusedSeq = cmd("launch") phase = "refuse"
+    end
+    if phase == "refuse" and acks[marks.refusedSeq] then
+        if acks[marks.refusedSeq].ok == false then mark("launch refused unlatched") end
+        hwst.conn = "arm_conn" phase = "latching"
+    end
+    if phase == "latching" and N.mode == "DOCKED" then
+        mark("docked on latch") phase = "boot2" marks.dT = T
+    end
+    if phase == "boot2" and T > marks.dT + 0.5 then
+        if hwst.connPow then mark("connector powered docked") end
+        cmd("setdock") phase = "setdock" marks.sdT = T
+    end
+    if phase == "setdock" and T > marks.sdT + 1 then cmd("launch") phase = "launching" end
     if phase == "launching" and N.mode == "PRELAUNCH" and N.ready then
         mark("ready") hwst.held, hwst.conn = false, "" phase = "flying"            -- the arm lets go
     end
@@ -153,6 +169,10 @@ local function check(name, cond, extra) say(string.format("%-34s %s %s", name, c
 local all = true
 all = check("drone.lua ran and quit cleanly", ok, ok and "" or tostring(err)) and all
 all = check("no ERROR/FATAL events", #errs == 0, errs[1] or "") and all
+all = check("boots PARKED (not latched)", marks["parked at boot"] ~= nil) and all
+all = check("launch refused while unlatched", marks["launch refused unlatched"] ~= nil) and all
+all = check("latch -> DOCKED", marks["docked on latch"] ~= nil) and all
+all = check("connector relay on while docked", marks["connector powered docked"] ~= nil) and all
 all = check("launched (spin-up ready, released)", marks.ready ~= nil, marks.ready and string.format("ready at %.1fs", marks.ready) or "") and all
 all = check("hold after launch", marks.hold ~= nil) and all
 all = check("goto arrived", marks.arrived ~= nil) and all

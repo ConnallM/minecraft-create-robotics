@@ -1,5 +1,6 @@
 -- stationtest.lua: the station against a scripted drone and arm (no physics):
--- launch, a goto, recovery with `dock drone keep`, then a replay of the recording.
+-- a dock by hand (drone PARKED, arm `dock drone keep`), launch, a goto, recovery, then a
+-- replay of the recording.
 --   python -I runlua.py stationtest.lua [show]     (show = print every monitor page)
 local say = print
 local CC = dofile(SIMDIR .. "ccstub.lua")
@@ -11,7 +12,7 @@ local mon = CC.addMonitor(100, 52)
 
 local DRONE, ARM, ST = 130, 89, 200
 -- ---------------------------------------------------------------- fake drone
-local d = {mode = "DOCKED", p = {10, 70, 10}, v = {0, 0, 0}, conn = true, ready = false, t0 = 0,
+local d = {mode = "PARKED", p = {10, 70, 10}, v = {0, 0, 0}, conn = false, ready = false, t0 = 0,
     home = {dock = {10, 70, 10}, belly = 90}, plan = 0, rot = {0, 0}}
 local function setMode(m) d.mode, d.t0, d.ready = m, CC.T, false CC.deliver(DRONE, {kind = "MODE", text = m}, "dr_event") end
 local function goal(g, after)
@@ -61,6 +62,8 @@ local function droneTick(T, dt)
         if T - d.t0 > 3 then setMode("DOCKED") end
     end
     if m == "DOCKHOLD" and d.conn then setMode("LATCHED") end
+    if m == "PARKED" and d.conn then setMode("DOCKED") end
+    if m == "DOCKED" and not d.conn then setMode("PARKED") end
     for i = 1, 3 do d.p[i] = d.p[i] + d.v[i] * dt end
 end
 local nextTele = 0
@@ -69,7 +72,7 @@ local function droneTele(T)
     nextTele = T + 0.2
     local sp = math.sqrt(d.v[1] ^ 2 + d.v[2] ^ 2 + d.v[3] ^ 2)
     CC.deliver(DRONE, {id = DRONE, mode = d.mode, status = "fake", ready = d.ready, p = {d.p[1], d.p[2], d.p[3]},
-        v = {d.v[1], d.v[2], d.v[3]}, speed = sp, pitch = 85, heading = 0, belly = 90, conn = d.conn, home = d.home,
+        v = {d.v[1], d.v[2], d.v[3]}, speed = sp, pitch = 85, heading = 0, belly = 90, conn = d.conn, connRelay = true, home = d.home,
         rot = d.rot, rpm = d.rot, el = {0, 0}, elm = {1, -1}, link = d.lastPing and (T - d.lastPing),
         vcmd = {d.v[1], d.v[2], d.v[3]}, amax = 6, sens = {down = 12, fwd_nose = nil}, tickMs = 30, late = 0,
         kT = 4.5, kA = 1, cT = 1, cA = 1, plan = d.plan, ts = os.epoch()}, "dr_tele")
@@ -107,8 +110,7 @@ local function armTick(T)
         CC.deliver(ARM, {beat = true, busy = arm.busy, holding = arm.holding, powered = true}, "cl6_status")
     end
 end
--- the station holds the drone at launch: start latched and held
-arm.holding, arm.busy = DRONE, true
+-- start parked and not held: the first job is a dock by hand
 
 -- ---------------------------------------------------------------- wiring
 local sent = {}
@@ -127,45 +129,59 @@ CC.tick = function(T)
 end
 CC.lines = {
     {1, "help"},
-    {3, "launch"},
-    {16, "goto 60 80 -40"},
-    {24, "page profile"}, {25, "page flight"}, {26, "page map"},
-    {30, "recover"},
-    {58, "page dock"},
-    {75, "status"},
-    {78, "quit"},
+    {2, "launch"},                -- refused: PARKED, nobody holding it
+    {3, "dock"},
+    {13, "launch"},
+    {26, "goto 60 80 -40"},
+    {34, "page profile"}, {35, "page flight"}, {36, "page map"},
+    {40, "recover"},
+    {68, "page dock"},
+    {85, "status"},
+    {88, "quit"},
 }
--- snapshots of the monitor
-local snapAt = {{23.5, "map (cruise)"}, {24.6, "profile"}, {25.6, "flight"}, {58.6, "dock"}}
+-- snapshots of the monitor, and of the terminal's header line
+local headAt = {{2.5, "parked"}, {5, "latched, arm not holding yet"}, {12, "docked"}}
+local snapAt = {{33.5, "map (cruise)"}, {34.6, "profile"}, {35.6, "flight"}, {68.6, "dock"}}
+local heads = {}
 local oldTick = CC.tick
 CC.tick = function(T)
     oldTick(T)
+    if headAt[1] and T >= headAt[1][1] then
+        heads[#heads + 1] = CC.windows[1].dump():match("^[^\n]*")
+        table.remove(headAt, 1)
+    end
     if snapAt[1] and T >= snapAt[1][1] then
         pages[#pages + 1] = {snapAt[1][2], mon.dump()}
         table.remove(snapAt, 1)
     end
 end
 
-local ok, err = CC.run(function() dofile(SRCDIR .. "../station/station.lua") end, 120)
+local ok, err = CC.run(function() dofile(SRCDIR .. "../station/station.lua") end, 130)
 say("run:", ok, err)
 
 -- ---------------------------------------------------------------- results
 local log = CC.files["station.log"] or ""
 local function has(pat) return log:find(pat) ~= nil end
 local checks = {
+    {"launch refused while parked", has("launch failed at 'checks': drone is PARKED")},
+    {"dock by hand done", has("JOB dock done: docked")},
+    {"header PARKED > not yet > DOCKED", false},
     {"launch done", has("JOB launch done")},
     {"arm released during launch", has("arm #%d+: release")},
     {"goto sent", has("drone #%d+: goto 60 80 %-40")},
     {"recover done", has("JOB recover done")},
     {"arm docked with keep", has("arm #%d+: dock drone keep")},
-    {"no job failures", not has("failed at")},
+    {"no other job failures", select(2, log:gsub("failed at", "")) == 1 and not has("JOB dock failed")},
     {"telemetry csv", false},
     {"recording", false},
 }
 local recFile
+local function hm(i) return ((heads[i] or ""):gsub("_", " ")):match("^ drone %S+ (%S+)") or "" end
+checks[3][2] = hm(1) == "PARKED" and hm(2) ~= "DOCKED" and hm(3) == "DOCKED"
+if not checks[3][2] then for i = 1, 3 do say("header " .. i .. ": " .. tostring(heads[i])) end end
 for k, v in pairs(CC.files) do
-    if k:match("_tele%.csv$") then checks[7][2] = select(2, v:gsub("\n", "")) > 50 end
-    if k:match("_rec%.csv$") then checks[8][2] = select(2, v:gsub("\n", "")) > 50 recFile = k end
+    if k:match("_tele%.csv$") then checks[10][2] = select(2, v:gsub("\n", "")) > 50 end
+    if k:match("_rec%.csv$") then checks[11][2] = select(2, v:gsub("\n", "")) > 50 recFile = k end
 end
 for _, l in ipairs(sent) do if show then say(l) end end
 say("--- station.log")

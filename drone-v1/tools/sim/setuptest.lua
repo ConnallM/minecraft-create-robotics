@@ -38,11 +38,12 @@ for i = 1, 2 do
 end
 add("stressometer_0", "Create_Stressometer", {getStress = function() return 0 end, getStressCapacity = function() return 14336 end})
 add("connector_0", "docking_connector", {getConnectedName = function() return "" end})
+add("relay_9", "redstone_relay", {setOutput = function() end, getInput = function() return false end})   -- the connector's
 add("barrel_0", "minecraft:barrel", {size = function() return 27 end, list = function() return {} end})
 
 -- answers: the 4 motors in name order (rsc_1 prop left, rsc_2 prop right, rsc_3 elevon left,
 -- rsc_4 elevon right), then skip the 4 sensor prompts
-CC.lines = {{0, "l"}, {0, "r"}, {0, "l"}, {0, "r"}, {0, "s"}, {0, "s"}, {0, "s"}, {0, "s"}}
+CC.lines = {{0, "l"}, {0, "r"}, {0, "l"}, {0, "r"}, {0, "s"}, {0, "s"}, {0, "s"}, {0, "s"}, {0, "y"}}
 local ok, err = CC.run(function() loadfile(SRCDIR .. "drone.lua")("setup") end, 400)
 if verbose then for _, l in ipairs(CC.out or {}) do say(l) end end
 local cfg = textutils.unserialise(CC.files["drone.cfg"] or "") or {}
@@ -58,6 +59,7 @@ all = check("elevon springs spring_1, spring_2", e[1] and e[1].spring == "spring
 all = check("elevon clutch relays relay_3, relay_4", e[1] and e[1].relay == "relay_3" and e[2] and e[2].relay == "relay_4",
     string.format("%s %s", tostring(e[1] and e[1].relay), tostring(e[2] and e[2].relay))) and all
 all = check("connector found", cfg.connector == "connector_0") and all
+all = check("connector relay relay_9", cfg.connRelay == "relay_9", tostring(cfg.connRelay)) and all
 all = check("everything stopped at the end", rsc[1] == 0 and rsc[2] == 0 and rsc[3] == 0 and rsc[4] == 0,
     table.concat(rsc, ",")) and all
 say(all and "ALL PASS" or "SOME FAILED")

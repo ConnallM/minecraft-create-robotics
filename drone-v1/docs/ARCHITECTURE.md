@@ -647,8 +647,9 @@ Found while testing the whole program offline (dronetest/setuptest):
   weighted-least-squares allocation over 2 thrusts, 4 gyro tilts and 2 elevons,
   with one-tick reachable limits and prop-lag inversion), `sysid` (recursive
   least squares for thrust and aero scale in flight, bench tests on the arm),
-  `nav` (DOCKED → PRELAUNCH → LAUNCH → HOLD/GOTO/ORBIT → DOCKHOLD → LATCHED,
-  plus DESCEND, KILL, link-loss RTH), `map` (2.5-D height map from the optical
+  `nav` (PARKED ⇄ DOCKED → PRELAUNCH → LAUNCH → HOLD/GOTO/ORBIT → DOCKHOLD → LATCHED,
+  plus DESCEND, KILL, link-loss RTH; boots PARKED, DOCKED only while the belly
+  connector reports a latch), `map` (2.5-D height map from the optical
   rays, A* route), `link` (beacon + station protocol), `log`, `setup.lua`
   (wiring wizard). Logs: `drone.log` events, `data/*_flight.csv` every tick.
 - **Station** (`station.lua`, `view.lua`, `gfx.lua`): monitor pages MAP /
@@ -670,25 +671,41 @@ blocks out → DOCKHOLD at the dock point (belly toward the arm) → ready → a
 `dock drone keep` → latch → drone ramps thrust to zero (LATCHED → DOCKED); the
 arm keeps holding until the next launch.
 
+Docked means both sides say so (2026-12-13): the drone is DOCKED only while
+its connector's `getConnectedName` reports a partner (it boots PARKED, and
+drops back to PARKED 1 s after the latch goes), and the station shows DOCKED
+and allows `launch` only when that is true and the arm's beat reports
+`holding`. A docking connector locks only while it is redstone-powered at both
+ends (Simulated: `updateState` needs `powered`; losing power undocks), so the
+drone's connector needs its own relay (`connRelay`, `drone setup` step 4). The
+drone powers it while DOCKED / PRELAUNCH / DOCKHOLD / LATCHED, when the arm
+sends `cl6_dock arm`, or by hand (`conn on|off|auto`). Docking by hand: station
+`dock` with the drone PARKED → arm `dock drone keep` tracks the drone's beacon
+like any ship → move the drone into reach, belly toward the arm → both
+connectors arm when lined up → latch → done when both confirm.
+
 ### 11.3 Offline tests
 
 | test | command (from drone-v1/tools/sim) | result |
 |---|---|---|
 | controller scenarios (hover, kick, translate, yaw, cruise, turn, wrong model + learning, 3 engines, unseen flameout) | `py -I runlua.py ctltest.lua all` (`MODEL=<file>`, `COMX/COMY` to vary) | v6: 10/11, hover kick recovery at its limit (1.54 vs 1.5) |
-| the real drone.lua, closed loop: boot docked, setdock, launch, hold, goto, 4 engines lost (stressometer), low fuel -> RTH, dock hold, latch, spin-down | `py -I runlua.py dronetest.lua [v]` | all pass, never overstressed (peak 85%) |
+| the real drone.lua, closed loop: boots PARKED (launch refused), latch → DOCKED + connector relay on, setdock, launch, hold, goto, 4 engines lost (stressometer), low fuel -> RTH, dock hold, latch, spin-down | `py -I runlua.py dronetest.lua [v]` | all pass, never overstressed (peak 85%) |
 | `drone setup` against fake v6 hardware (RSCs, clutch relays, springs that spring back) | `py -I runlua.py setuptest.lua [v]` | all pass |
-| station launch / goto / recover / replay against scripted drone + arm | `py -I runlua.py stationtest.lua [show]` | all pass |
+| station: launch refused while PARKED, dock by hand, header DOCKED only when both confirm, launch / goto / recover / replay against scripted drone + arm | `py -I runlua.py stationtest.lua [show]` | all pass |
 | arm kept dock + station release | `py -I tools/sim/docksim.py . "dock ship nocal keep" SCEN=ship REPORT=1 REPORT_DELAY=0.5 RELEASE_AT=25` (6dof-v2/src/master) | latched, held, released, backed out |
 | arm regression | `py -I tools/checkall.py` (6dof-v2/src/master) | 10/16, the same 6 failures as before these changes |
 
 ### 11.4 First flight checklist
 
 1. Props assembled with blades; the docking connector cabled back (11.1e) and
-   given a relay if the arm's connector can't latch alone. Fuel in the barrels.
+   given its own redstone relay touching only the connector (it must be powered to
+   lock). Fuel in the barrels.
    Then check the real COM with `balance`.
 2. `tools/deploy.py` (drone, station); on the drone run `drone setup` (pairs props,
    prop + elevon clutch relays, springs, sensors, connector), then `drone`; `power`
    must show the stressometer's capacity and a fuel time.
-3. On the arm, hold the drone with `dock drone keep`. On the drone, `setdock`.
+3. Station `dock`, then move the drone into the arm's reach by hand: the arm
+   docks it and keeps hold; the header shows DOCKED once both confirm. On the
+   drone (or station), `setdock`.
 4. `bench props`, `bench elevons` (signs and thrust scale; written to drone.cfg).
 5. Short hops over water: `launch`, `hold`, `descend`/`kill`; then `recover`.

@@ -1,7 +1,9 @@
 -- nav.lua: what the drone is doing, and the velocity it wants (for ctl).
 --
 -- Modes
---   DOCKED      on the arm, props stopped, connector holding
+--   PARKED      props stopped, NOT held: the boot mode, and whenever the connector isn't latched
+--   DOCKED      props stopped, the belly connector latched to something (only ever set
+--               from the connector's own report - never assumed)
 --   PRELAUNCH   on the arm, props spun up open-loop to hover thrust; "ready" once they are
 --   LAUNCH      the arm let go: fly clear of it (away from the belly, up), then the mission
 --   HOLD        hover at a point (belly heading kept)
@@ -39,9 +41,12 @@ N.P = {
     aglMin = 8,             -- blocks above ground in cruise
     dockTol = 0.25,         -- blocks / (b/s): "holding still" for the arm
     spinDown = 3.0,         -- s to ramp thrust to zero once latched
+    unlatchGrace = 1.0,     -- s without a latch before DOCKED drops to PARKED
 }
 
-N.mode = "DOCKED"
+N.mode = "PARKED"
+N.connected = nil           -- what the belly connector is latched to (hw), nil = nothing
+N.unlatchT = nil
 N.t0 = 0
 N.goal = nil                -- {x, y, z}
 N.after = nil               -- what to do on arrival: "HOLD" | "ORBIT" | "DOCKHOLD"
@@ -94,7 +99,7 @@ function N.command(c, s)
     end
     if cmd == "goto" or cmd == "fly" or cmd == "orbit" then
         if not (c.x and c.z) then return false, "need x z" end
-        if N.mode == "DOCKED" or N.mode == "PRELAUNCH" or N.mode == "LATCHED" then
+        if N.mode == "DOCKED" or N.mode == "PARKED" or N.mode == "PRELAUNCH" or N.mode == "LATCHED" then
             -- remembered: flown after launch
             N.goal = {c.x, c.y, c.z}
             N.after = cmd == "orbit" and "ORBIT" or "HOLD"
@@ -119,6 +124,7 @@ function N.command(c, s)
         local d = N.cfg.home and N.cfg.home.dock
         if not d then return false, "no dock point set (setdock)" end
         if N.mode == "DOCKED" then return false, "already docked" end
+        if N.mode == "PARKED" then return false, "parked, not flying (dock it: station 'dock')" end
         -- come in from the side away from the arm: the approach point is in front of the
         -- belly's opposite (the arm reaches out on the belly side)
         local bv = compassVec(N.cfg.home.belly or 0)
@@ -129,7 +135,10 @@ function N.command(c, s)
         return true, "returning to the dock point"
     end
     if cmd == "launch" then
-        if N.mode ~= "DOCKED" then return false, "not docked (" .. N.mode .. ")" end
+        if N.mode ~= "DOCKED" then
+            return false, N.mode == "PARKED" and "not docked: the belly connector isn't latched (station 'dock' first)"
+                or ("not docked (" .. N.mode .. ")")
+        end
         if N.fuelSecs and N.fuelSecs < N.P.fuelLaunch and not c.force then
             return false, string.format("fuel for %.0f s only (need %d; 'launch force' to go anyway)", N.fuelSecs, N.P.fuelLaunch)
         end
@@ -145,7 +154,10 @@ function N.command(c, s)
         return true, string.format("dock point %.1f %.1f %.1f belly %.0f", N.cfg.home.dock[1], N.cfg.home.dock[2],
             N.cfg.home.dock[3], N.cfg.home.belly), "save"
     end
-    if cmd == "docked" then setMode("DOCKED", "told") return true, "marked docked" end
+    if cmd == "docked" then
+        if not N.connected then return false, "the connector isn't latched - not docked" end
+        setMode("DOCKED", "told") return true, "docked (connector " .. tostring(N.connected) .. ")"
+    end
     return false, "unknown command " .. tostring(cmd)
 end
 
@@ -206,7 +218,23 @@ function N.step(s, sens, hwS, rpmHover)
     local P = N.P
     local m = N.mode
     local connected = hwS and hwS.connected
+    N.connected = connected
     N.status = ""
+
+    -- docked = the connector says so: PARKED <-> DOCKED follow the latch (both props off)
+    if m == "PARKED" and connected then
+        log("LATCH", "connector holds %s", tostring(connected))
+        setMode("DOCKED", "connector latched") m = N.mode
+    elseif m == "DOCKED" then
+        if connected then N.unlatchT = nil
+        else
+            N.unlatchT = N.unlatchT or os.clock()
+            if os.clock() - N.unlatchT > P.unlatchGrace then
+                N.unlatchT = nil
+                setMode("PARKED", "connector let go") m = N.mode
+            end
+        end
+    end
 
     -- failsafe: lost the station while flying
     local flying = (m == "LAUNCH" or m == "HOLD" or m == "GOTO" or m == "ORBIT" or m == "DESCEND")
@@ -226,7 +254,7 @@ function N.step(s, sens, hwS, rpmHover)
         end
     end
 
-    if m == "DOCKED" or m == "KILL" then return nil, {rpm = {0, 0}, el = {0, 0}, off = true} end
+    if m == "DOCKED" or m == "PARKED" or m == "KILL" then return nil, {rpm = {0, 0}, el = {0, 0}, off = true} end
 
     if m == "PRELAUNCH" then
         -- the arm holds us nose-up: spin to hover thrust open-loop, report ready
@@ -250,7 +278,7 @@ function N.step(s, sens, hwS, rpmHover)
 
     if m == "LATCHED" then
         local f = 1 - V.clamp((os.clock() - N.t0) / P.spinDown, 0, 1)
-        if f <= 0 then setMode("DOCKED", "spun down") return nil, {rpm = {0, 0}, el = {0, 0}, off = true} end
+        if f <= 0 then setMode(connected and "DOCKED" or "PARKED", "spun down") return nil, {rpm = {0, 0}, el = {0, 0}, off = true} end
         N.status = string.format("latched, thrust %.0f%%", f * 100)
         return nil, {rpm = {rpmHover * f, rpmHover * f}, el = {0, 0}}
     end

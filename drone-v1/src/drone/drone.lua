@@ -23,6 +23,8 @@ local D = {running = true, cfg = nil, model = nil, tick = 0, learn = true, last 
            msgs = {}, late = 0}
 
 local function ev(kind, fmt, ...) return G.ev(kind, fmt, ...) end
+-- props stopped and not flying: parked (not held) or docked (connector latched)
+local function idle() return N.mode == "DOCKED" or N.mode == "PARKED" end
 local function say(fmt, ...)
     local t = select("#", ...) > 0 and string.format(fmt, ...) or fmt
     table.insert(D.msgs, t)
@@ -138,7 +140,7 @@ local function parse(line)
     elseif c.cmd == "hold" or c.cmd == "hover" then c.x, c.y, c.z = n(2), n(3), n(4)
     elseif c.cmd == "setdock" then c.x, c.y, c.z, c.belly = n(2), n(3), n(4), n(5)
     elseif c.cmd == "learn" then c.on = w[2] ~= "off"
-    elseif c.cmd == "bench" or c.cmd == "balance" then c.what = w[2]
+    elseif c.cmd == "bench" or c.cmd == "balance" or c.cmd == "conn" then c.what = w[2]
     elseif c.cmd == "launch" then c.force = w[2] == "force"
     end
     return c
@@ -178,6 +180,17 @@ local function runCommand(c, from)
             "  (balance save = use it)")
     end
     if cmd == "save" then saveCfg() return true, "saved" end
+    if cmd == "conn" then
+        -- the belly connector's relay: on / off by hand (testing), auto = the dock logic
+        local w = c.what
+        if w ~= "on" and w ~= "off" and w ~= "auto" then
+            return true, string.format("connector %s, relay %s (%s), latched to %s", tostring(cfg.connector or "none"),
+                tostring(cfg.connRelay or "none"), D.connHand or "auto", tostring(hw.state.connected))
+        end
+        if not cfg.connRelay then return false, "no connector relay in drone.cfg (drone setup, step 4)" end
+        D.connHand = w ~= "auto" and w or nil
+        return true, "connector relay " .. w
+    end
     if cmd == "power" then
         local st, fu = PW.state, PW.fuel
         return true, string.format("load %.0f / cap %.0f SU (budget %.0f%s), props max %.0f rpm, k prop %.0f/%.0f elev %.0f/%.0f%s; fuel %s",
@@ -186,11 +199,11 @@ local function runCommand(c, from)
             fu.secs and string.format("%.0f s, %d items", fu.secs, fu.items) or "unknown")
     end
     if cmd == "quit" then
-        if N.mode ~= "DOCKED" and N.mode ~= "KILL" then return false, "not while flying (kill first)" end
+        if not idle() and N.mode ~= "KILL" then return false, "not while flying (kill first)" end
         D.running = false return true, "bye"
     end
     if cmd == "bench" then
-        if N.mode ~= "DOCKED" then return false, "bench tests only while docked on the arm" end
+        if N.mode ~= "DOCKED" then return false, "bench tests only while docked on the arm (" .. N.mode .. ")" end
         D.bench = c.what or "props"
         return true, "bench " .. D.bench .. " queued"
     end
@@ -199,6 +212,7 @@ local function runCommand(c, from)
         if #miss > 0 then return false, "missing: " .. table.concat(miss, ", ") end
         if not E.s then return false, "no pose (is the drone assembled? cc_sable sublevel)" end
         PW.capLearned = nil            -- refuelled on the arm: trust the engine count again
+        D.connHand = nil               -- the dock logic owns the connector from here
         hw.armed = true
     end
     local ok, msg, extra = N.command(c, E.s)
@@ -244,11 +258,9 @@ local function handleRadio(s)
         elseif p == "cl6_dock" and type(m) == "table" and (m.id == nil or m.id == K.ID) then
             if m.state == "arm" and m.id == K.ID then
                 D.dockArm = true
-                hw.setConnector(true)
                 ev("DOCKARM", "arm asked for the belly connector")
             elseif m.state == "disarm" and m.id == K.ID then
                 D.dockArm = false
-                hw.setConnector(false)
                 ev("DOCKARM", "disarm")
             end
         end
@@ -289,7 +301,7 @@ end
 local function telemetry(s, dbg, cmd, hs, sens)
     local t = {mode = N.mode, status = N.status, ready = N.ready, goal = N.goal, after = N.after,
         link = K.stationAge(), learn = D.learn, cT = SID.est.cT, cA = SID.est.cA, kT = A.params.kT, kA = A.params.kA,
-        conn = hs.connected, dockArm = D.dockArm, sens = sens, tickMs = D.tickMs, late = D.late,
+        conn = hs.connected, dockArm = D.dockArm, connOn = D.connOn, connRelay = D.cfg.connRelay ~= nil, sens = sens, tickMs = D.tickMs, late = D.late,
         plan = N.planVersion, msgs = D.msgs, home = N.cfg.home, phase = N.phase,
         vcmd = D.lastRef and D.lastRef.vcmd, amax = D.lastRef and D.lastRef.amax,
         fuel = PW.fuel.secs, fuelItems = PW.fuel.items, lit = PW.fuel.lit,
@@ -324,11 +336,20 @@ local function controlTick()
     local s = E.update(pose, os.clock())
     local sens = {}
     for k, v in pairs(hs.sensors) do sens[k] = v end
-    if s and N.mode ~= "DOCKED" then sensorsToMap(s, sens) end
+    if s and not idle() then sensorsToMap(s, sens) end
     -- 3. radio + nav
     handleRadio(s)
     N.linkAge = K.stationAge()
     local ref, open, planChanged = N.step(s, sens, hs, rpmHover())
+    -- the belly connector is powered while it holds us or should be ready to: docked, the
+    -- arm asked (cl6_dock), hovering for the arm, or by hand (conn on|off). Unpowering a
+    -- latched connector lets go, so DOCKED keeps it on through a reboot.
+    local cm = N.mode
+    if cm == "LAUNCH" then D.dockArm = false end      -- let go: don't fly off with it powered
+    local connOn = D.dockArm or cm == "DOCKED" or cm == "LATCHED" or cm == "PRELAUNCH" or cm == "DOCKHOLD"
+    if D.connHand then connOn = D.connHand == "on" end
+    D.connOn = connOn
+    hw.setConnector(connOn)
     D.lastRef = ref
     -- the station wants to see the plan
     if N.planVersion ~= D.sentPlan then
@@ -368,8 +389,8 @@ local function controlTick()
     if os.clock() - D.obsT > 1 then D.obsT = os.clock() K.obs(MAP.takeFresh()) end
     if os.clock() - D.saveT > 30 then D.saveT = os.clock() MAP.save() end
     -- 6. log
-    if s and N.mode ~= "DOCKED" then logRow(s, cmd, dbg, hs, sens)
-    elseif D.fw and N.mode == "DOCKED" then D.fw.close() D.fw = nil end
+    if s and not idle() then logRow(s, cmd, dbg, hs, sens)
+    elseif D.fw and idle() then D.fw.close() D.fw = nil end
     if N.mode ~= D.lastMode then
         if N.mode == "DOCKED" and D.lastMode and D.learn and SID.est.n > 100 then saveCfg() end
         D.lastMode = N.mode
@@ -471,7 +492,7 @@ local function controlLoop()
             ev("ERROR", "%s", tostring(e))
             say("ERROR %s", tostring(e))
             -- a broken tick in flight: keep the props at hover and level - better than off
-            if N.mode ~= "DOCKED" and N.mode ~= "KILL" then
+            if not idle() and N.mode ~= "KILL" then
                 pcall(function() for i = 1, 2 do hw.setProp(i, rpmHover(), {1, 0, 0}) end end)
             end
             sleep(0.05)

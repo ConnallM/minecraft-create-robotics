@@ -14,8 +14,11 @@
 --
 -- Commands (terminal; type help):
 --   goto x [y] z | fly x z [alt] | orbit x z [r] [alt] | hold | rth | descend | kill
---   setdock | learn on|off | bench props|elevons | save | status      -> the drone
+--   setdock | learn on|off | bench props|elevons | conn on|off|auto | save | status  -> the drone
+--   dock              dock by hand: props off, you move the drone into the arm's reach, the
+--                     arm tracks it (dock drone keep) and holds it once both connectors latch
 --   launch            drone spins up on the arm, the arm lets go when it is ready
+--   (DOCKED is shown only when the drone's connector is latched AND the arm says it holds it)
 --   recover           drone flies home and hovers, the arm docks it and keeps hold
 --   release           the arm lets go (no checks)        arm <line>  any arm command
 --   stop              stop the running sequence and the arm's task (drone keeps flying)
@@ -67,6 +70,23 @@ local function event(text)
     if #S.events > 50 then table.remove(S.events, 1) end
 end
 
+-- docked = BOTH sides say so: the drone's connector reports a latch and the arm's
+-- heartbeat says it is holding (dock ... keep). Anything less is shown as what it is.
+local function armHolding()
+    local a = S.arm
+    return a.holding ~= nil and a.holding ~= false and a.t ~= nil and os.clock() - a.t < 3
+end
+local function bothDocked()
+    return S.tele ~= nil and (S.teleAge or 99) < 2 and S.tele.conn and S.tele.mode == "DOCKED" and armHolding()
+end
+local function modeLabel(t)
+    if (S.teleAge or 99) > 2 then return "NO LINK" end
+    local m = t.mode or "?"
+    if m == "DOCKED" and not armHolding() then return "LATCHED-arm not holding" end
+    if m == "PARKED" and armHolding() then return "PARKED-arm holding, no latch" end
+    return m
+end
+
 local function header()
     local t = S.tele or {}
     head.setBackgroundColor(colors.gray)
@@ -75,7 +95,7 @@ local function header()
     head.setTextColor(colors.white)
     local a = S.arm
     head.write(string.format(" drone %s %s | %s | fuel %s%s | arm %s%s | %s",
-        tostring(S.droneId or "?"), (S.teleAge or 99) > 2 and "NO LINK" or (t.mode or "?"),
+        tostring(S.droneId or "?"), modeLabel(t),
         t.p and string.format("%.0f %.0f %.0f %.1fb/s", t.p[1], t.p[2], t.p[3], t.speed or 0) or "-",
         t.fuel and string.format("%.0fs", t.fuel) or "?", (t.stress and t.stress.over) and " OVERSTRESS" or "",
         a.t and (os.clock() - a.t < 3 and (a.busy and "busy" or "idle") or "LOST") or "?",
@@ -303,9 +323,10 @@ local JOBS = {}
 function JOBS.launch()
     step("checks")
     if not fresh() then fail("no telemetry from the drone") end
-    if mode() ~= "DOCKED" then fail("drone is " .. tostring(mode()) .. ", not DOCKED") end
+    if mode() ~= "DOCKED" then fail("drone is " .. tostring(mode()) .. ", not DOCKED (dock first)") end
     if not S.tele.conn then fail("drone's connector isn't latched to anything") end
     if not (S.arm.t and os.clock() - S.arm.t < 3) then fail("arm master not heard (is clarm running?)") end
+    if not armHolding() then fail("the arm isn't holding the drone (dock first)") end
     step("spin up")
     ack(toDrone("launch"), 5, "launch")
     local ok, err = pcall(waitFor, "props at speed", 25,
@@ -327,6 +348,7 @@ function JOBS.recover()
     if not fresh() then fail("no telemetry from the drone") end
     local m = mode()
     if m == "DOCKED" or m == "LATCHED" or m == "KILL" or m == "PRELAUNCH" then fail("drone is " .. m) end
+    if m == "PARKED" then fail("drone is PARKED (props off, not flying): use dock to dock it by hand") end
     if not (S.tele.home and S.tele.home.dock) then fail("drone has no dock point (setdock)") end
     if not (S.arm.t and os.clock() - S.arm.t < 3) then fail("arm master not heard") end
     if S.arm.busy then fail("arm is busy (stop it first)") end
@@ -351,7 +373,43 @@ function JOBS.recover()
     if not ok then toArm("stop") error(err, 0) end
     step("spinning down")
     waitFor("props off", 15, function() return mode() == "DOCKED" end, lostDrone)
-    return "recovered: the arm is holding the drone (launch to fly again)"
+    step("arm confirms")
+    waitFor("arm holding", 5, armHolding, lostDrone)
+    return "recovered: drone latched and the arm holding it (launch to fly again)"
+end
+
+-- manual dock: the drone sits with its props off (PARKED) and you move it by hand to
+-- within the arm's reach, belly connector toward the arm; the arm tracks its beacon like
+-- any ship (`dock drone keep`), arms both connectors when lined up, and keeps hold.
+-- Done when the drone reports its connector latched AND the arm reports holding.
+function JOBS.dock()
+    step("checks")
+    if not fresh() then fail("no telemetry from the drone") end
+    local m = mode()
+    if bothDocked() then return "already docked (drone latched, arm holding)" end
+    if m ~= "PARKED" and m ~= "DOCKED" then fail("drone is " .. tostring(m) .. " - dock by hand only with the props off") end
+    if S.tele.connRelay == false then
+        fail("the drone has no connector relay in drone.cfg (run 'drone setup', step 4): its connector can't lock")
+    end
+    if not (S.arm.t and os.clock() - S.arm.t < 3) then fail("arm master not heard (is clarm running?)") end
+    if S.arm.busy and not armHolding() then fail("arm is busy (stop it first)") end
+    step("arm tracking - move the drone within reach")
+    event("dock: move the drone within the arm's reach, belly toward the arm")
+    local seq = toArm("dock drone keep")
+    local a = waitFor("arm reply", 5, function() return S.acks[seq] end)
+    if not a.ok then fail("arm: " .. tostring(a.msg)) end
+    local ok, err = pcall(waitFor, "latch", 900, function() return S.tele.conn and armHolding() end,
+        function()
+            local r = S.acks[seq]
+            if r and r.done and not armHolding() then return "arm dock ended: " .. tostring(r.msg) end
+            local mm = mode()
+            if mm ~= "PARKED" and mm ~= "DOCKED" then return "drone switched to " .. tostring(mm) end
+            return lostDrone()
+        end)
+    if not ok then toArm("stop") error(err, 0) end
+    step("drone confirms")
+    waitFor("drone DOCKED", 5, function() return mode() == "DOCKED" end, lostDrone)
+    return "docked: drone latched and the arm holding it (launch to fly)"
 end
 
 -- replay a recording onto the monitor
@@ -394,13 +452,13 @@ end
 
 -- ---------------------------------------------------------------- commands
 local DRONE = {["goto"] = 1, fly = 1, orbit = 1, hold = 1, hover = 1, rth = 1, home = 1, descend = 1, setdock = 1,
-    learn = 1, bench = 1, save = 1, status = 1, abort = 1, power = 1, balance = 1}
+    learn = 1, bench = 1, save = 1, status = 1, abort = 1, power = 1, balance = 1, conn = 1}
 
 local HELP = {
     "goto x [y] z | fly x z [alt] | orbit x z [r] [alt]",
     "hold | rth | descend | kill | setdock | learn on|off | power | balance",
-    "bench props|elevons | save | status   (-> drone)",
-    "launch | recover | release | stop | arm <line>",
+    "bench props|elevons | conn [on|off|auto] | save | status   (-> drone)",
+    "dock (by hand) | launch | recover | release | stop | arm <line>",
     "page map|profile|flight|dock | zoom n | center [x z]",
     "clear trail|map | mark <text> | replay <file> [x] | quit",
 }
@@ -413,7 +471,7 @@ local function runLine(line)
     if c == "help" or c == "?" then for _, l in ipairs(HELP) do say("HELP", l) end
     elseif c == "kill" then kill("typed")
     elseif DRONE[c] then toDrone(line)
-    elseif c == "launch" or c == "recover" then startJob(c)
+    elseif c == "launch" or c == "recover" or c == "dock" then startJob(c)
     elseif c == "release" then toArm("release")
     elseif c == "arm" then toArm(line:match("^%s*%S+%s+(.*)$") or "")
     elseif c == "stop" then
