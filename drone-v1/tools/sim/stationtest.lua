@@ -2,10 +2,13 @@
 -- a dock by hand (drone PARKED, arm `dock drone keep`), launch, a goto, recovery, then a
 -- replay of the recording.
 --   python -I runlua.py stationtest.lua [show]     (show = print every monitor page)
+--   python -I runlua.py stationtest.lua remote     the same flight from a remote.cmd script,
+--                                                  then a second script that must stop at a refusal
 local say = print
 local CC = dofile(SIMDIR .. "ccstub.lua")
 package.path = SIMDIR .. "../../../6dof-v2/src/master/?.lua;" .. package.path
 local show = arg and arg[1] == "show"
+local remote = arg and arg[1] == "remote"
 
 CC.addModem()
 local mon = CC.addMonitor(100, 52)
@@ -187,6 +190,23 @@ CC.tick = function(T)
     end
 end
 
+if remote then
+    CC.lines = {{1, "help"}, {165, "quit"}}
+    local stage = 0
+    local t2 = CC.tick
+    CC.tick = function(T)
+        t2(T)
+        local log = CC.files["station.log"] or ""
+        if stage == 0 and T >= 2 then
+            stage = 1
+            CC.files["remote.cmd"] = "# mission\ndock\nlaunch\n\ngoto 60 80 -40\nwaitfor HOLD 60\nwait 2\nrecover\n"
+        elseif stage == 1 and log:find("RDONE") then
+            stage = 2
+            CC.files["remote.cmd"] = "status\nlaunch\n"
+        end
+    end
+end
+
 local undef = {}
 setmetatable(_G, {__index = function(_, k) undef[k] = true end})
 local ok, err = CC.run(function() dofile(SRCDIR .. "../station/station.lua") end, 170)
@@ -196,7 +216,17 @@ say("run:", ok, err)
 -- ---------------------------------------------------------------- results
 local log = CC.files["station.log"] or ""
 local function has(pat) return log:find(pat) ~= nil end
-local checks = {
+local checks = remote and {
+    {"script read", has("RCMD script: 6 lines")},
+    {"dock done (remote)", has("JOB dock done")},
+    {"launch done (remote)", has("JOB launch done")},
+    {"goto waited for launch", (function() local a, b = log:find("JOB launch done"), log:find("drone #%d+: goto") return a and b and a < b end)()},
+    {"recover only after HOLD + wait", (function() local a, b = log:find("RCMD 5/6 wait 2"), log:find("JOB recover started") return a and b and a < b and has("RCMD 4/6 waitfor HOLD") end)()},
+    {"recover done (remote)", has("JOB recover done")},
+    {"first script finished", has("RDONE script finished")},
+    {"refusal ends the script", has("RERR line 1 'status': drone refused")},
+    {"nothing after the refusal", select(2, log:gsub("drone #%d+: launch", "")) == 1},
+} or {
     {"launch refused while parked", has("launch failed at 'checks': drone is PARKED")},
     {"dock by hand done", has("JOB dock done: docked")},
     {"header PARKED > not yet > DOCKED", false},
@@ -223,8 +253,8 @@ for i, c in ipairs(checks) do
     elseif c[1]:find("avoid") then c[2] = c[2] and arm.planLines ~= nil and #arm.planLines >= 2 and arm.planLines[2]:find("avoid") ~= nil end
 end
 local function hm(i) return ((heads[i] or ""):gsub("_", " ")):match("^ drone %S+ (%S+)") or "" end
-checks[3][2] = hm(1) == "PARKED" and hm(2) ~= "DOCKED" and hm(3) == "DOCKED"
-if not checks[3][2] then for i = 1, 3 do say("header " .. i .. ": " .. tostring(heads[i])) end end
+if not remote then checks[3][2] = hm(1) == "PARKED" and hm(2) ~= "DOCKED" and hm(3) == "DOCKED"
+if not checks[3][2] then for i = 1, 3 do say("header " .. i .. ": " .. tostring(heads[i])) end end end
 for k, v in pairs(CC.files) do
     if k:match("_tele%.csv$") then checkNamed("telemetry csv", select(2, v:gsub("\n", "")) > 50) end
     if k:match("_rec%.csv$") then checkNamed("recording", select(2, v:gsub("\n", "")) > 50) recFile = k end

@@ -25,6 +25,15 @@
 --   page map|profile|flight|dock   zoom <blocks per px>   center [x z]   clear trail|map
 --   mark <text>       note in the logs                   replay <file> [speed]
 --   quit
+--
+-- Remote scripts: write commands, one per line, to remote.cmd on this computer (on the PC:
+-- computercraft/computer/<station id>/remote.cmd). The station reads and deletes the file and
+-- runs the lines in order, exactly as if typed, waiting for each one to finish first:
+--   drone commands wait for the drone's ack, arm lines for the arm to say done, launch /
+--   recover / dock for the whole sequence. A refusal or a failed sequence ends the script.
+-- Script-only lines:  wait <s>   waitfor <MODE> [timeout s]   (e.g. waitfor ORBIT 120)
+--   # comment lines and blank lines are skipped. Typing stop or kill ends a running script;
+--   a new remote.cmd replaces it. Logged in station.log as RCMD / RDONE / RERR.
 local G = require("log")
 local view = require("view")
 
@@ -36,6 +45,8 @@ local S = {
     pred = nil, predErr = nil, predHist = {}, dockHist = {},
     arm = {}, armId = nil, acks = {}, seq = 0,
     job = nil, replay = false, quit = false,
+    lastJob = nil,                 -- {name, ok, msg} of the last sequence that ended
+    scriptGen = 0,                 -- bumped by stop / kill: a running remote script ends
 }
 local cfg = {}
 local TRAIL_MAX = 1500
@@ -534,6 +545,7 @@ local HELP = {
     "dock (by hand) | launch | recover | release | stop | arm <line>",
     "page map|profile|flight|dock | zoom n | center [x z]",
     "clear trail|map | mark <text> | replay <file> [x] | quit",
+    "script: write lines to remote.cmd (+ wait s | waitfor MODE [s])",
 }
 
 local function runLine(line)
@@ -541,14 +553,21 @@ local function runLine(line)
     for a in line:gmatch("%S+") do w[#w + 1] = a end
     local c = (w[1] or ""):lower()
     if c == "" then return end
+    -- returns what was started, so a remote script can wait for it:
+    --   {drone = seq} | {arm = seq, stop = bool} | {job = name} | nil
     if c == "help" or c == "?" then for _, l in ipairs(HELP) do say("HELP", l) end
-    elseif c == "kill" then kill("typed")
-    elseif DRONE[c] then toDrone(line)
-    elseif c == "launch" or c == "recover" or c == "dock" then startJob(c)
-    elseif c == "release" then toArm("release")
-    elseif c == "arm" then toArm(line:match("^%s*%S+%s+(.*)$") or "")
+    elseif c == "kill" then S.scriptGen = S.scriptGen + 1 kill("typed")
+    elseif DRONE[c] then return {drone = toDrone(line)}
+    elseif c == "launch" or c == "recover" or c == "dock" then
+        if S.job then say("WARN", "busy with " .. S.job.name .. " (stop first)") return {busy = S.job.name} end
+        startJob(c) return {job = c}
+    elseif c == "release" then return {arm = toArm("release")}
+    elseif c == "arm" then
+        local rest = line:match("^%s*%S+%s+(.*)$") or ""
+        return {arm = toArm(rest), stop = rest:match("^%s*stop") ~= nil}
     elseif c == "stop" then
-        if S.job then ev("JOB", "%s stopped by hand", S.job.name) S.job = nil end
+        S.scriptGen = S.scriptGen + 1
+        if S.job then ev("JOB", "%s stopped by hand", S.job.name) S.job = nil S.lastJob = {name = "?", ok = false, msg = "stopped"} end
         toArm("stop")
     elseif c == "page" and w[2] then view.page = w[2]:lower()
     elseif c == "zoom" and tonumber(w[2]) then view.zoom = tonumber(w[2])
@@ -618,16 +637,111 @@ local function jobLoop()
                 local msg = type(e) == "table" and e.jobfail or tostring(e)
                 ev("ERR", "%s failed at '%s': %s", j.name, tostring(j.step), msg)
                 event(j.name .. " FAILED: " .. msg)
+                S.lastJob = {name = j.name, ok = false, msg = msg}
                 S.job, filter = nil, nil
                 S.replay = false
             elseif coroutine.status(j.co) == "dead" then
                 ev("JOB", "%s done: %s", j.name, tostring(r[2]))
                 event(j.name .. ": " .. tostring(r[2]))
+                S.lastJob = {name = j.name, ok = true, msg = tostring(r[2])}
                 S.job, filter = nil, nil
             else
                 filter = r[2]
             end
         elseif not j then filter = nil end
+    end
+end
+
+-- ---------------------------------------------------------------- remote scripts
+local REMOTE_FILE = "remote.cmd"
+local function readRemote()
+    if not fs.exists(REMOTE_FILE) then return nil end
+    local h = fs.open(REMOTE_FILE, "r")
+    local text = h and h.readAll() or ""
+    if h then h.close() end
+    fs.delete(REMOTE_FILE)
+    local lines = {}
+    for l in text:gmatch("[^\r\n]+") do
+        if l:match("%S") and not l:match("^%s*#") then lines[#lines + 1] = l:match("^%s*(.-)%s*$") end
+    end
+    return lines
+end
+
+local function remoteLoop()
+    local queue = nil
+    while true do
+        while not queue do
+            sleep(0.5)
+            queue = readRemote()
+            if queue then ev("RCMD", "script: %d lines", #queue) end
+        end
+        local gen = S.scriptGen
+        local nextQ = nil
+        -- wait until pred() is true; ends the script on stop/kill, a new file or the timeout
+        local function rwait(what, timeout, pred)
+            local t0 = os.clock()
+            while true do
+                local r = pred()
+                if r then return r end
+                if S.scriptGen ~= gen then error({rfail = "stopped by hand"}, 0) end
+                local q = readRemote()
+                if q then nextQ = q error({rfail = "replaced by a new remote.cmd"}, 0) end
+                if timeout and os.clock() - t0 > timeout then error({rfail = what .. ": timed out after " .. timeout .. " s"}, 0) end
+                sleep(0.25)
+            end
+        end
+        local function run(line)
+            local w = {}
+            for a in line:gmatch("%S+") do w[#w + 1] = a end
+            local c = (w[1] or ""):lower()
+            if c == "wait" then
+                local secs = tonumber(w[2]) or error({rfail = "wait needs seconds"}, 0)
+                local t0 = os.clock()
+                rwait("wait", nil, function() return os.clock() - t0 >= secs end)
+                return
+            end
+            if c == "waitfor" then
+                local want = (w[2] or ""):upper()
+                if want == "" then error({rfail = "waitfor needs a mode"}, 0) end
+                rwait("waitfor " .. want, tonumber(w[3]) or 300, function()
+                    local m = mode()
+                    if m == "KILL" and want ~= "KILL" then error({rfail = "drone is in KILL"}, 0) end
+                    return m == want
+                end)
+                return
+            end
+            S.lastJob = nil
+            local r = runLine(line)
+            if not r then return end
+            if r.busy then error({rfail = "busy with " .. r.busy}, 0) end
+            if r.drone then
+                local a = rwait("drone reply", 5, function() return S.acks[r.drone] end)
+                if not a.ok then error({rfail = "drone refused: " .. tostring(a.msg)}, 0) end
+            elseif r.arm then
+                local a = rwait("arm reply", 5, function() return S.acks[r.arm] end)
+                if a.ok == false then error({rfail = "arm refused: " .. tostring(a.msg)}, 0) end
+                if not r.stop then
+                    a = rwait("arm done", 900, function() local x = S.acks[r.arm] return x.done and x end)
+                    if a.ok == false or tostring(a.msg):match("^fail") then error({rfail = "arm: " .. tostring(a.msg)}, 0) end
+                end
+            elseif r.job then
+                local j = rwait(r.job, nil, function() return not S.job and S.lastJob end)
+                if not j.ok then error({rfail = r.job .. " failed: " .. tostring(j.msg)}, 0) end
+            end
+        end
+        for i, line in ipairs(queue) do
+            ev("RCMD", "%d/%d %s", i, #queue, line)
+            local ok, e = pcall(run, line)
+            if not ok then
+                local msg = type(e) == "table" and e.rfail or tostring(e)
+                ev("RERR", "line %d '%s': %s - script ended", i, line, msg)
+                event("script ended: " .. msg)
+                break
+            end
+            if i == #queue then ev("RDONE", "script finished") event("script finished") end
+        end
+        queue = nextQ
+        if queue then ev("RCMD", "script: %d lines", #queue) end
     end
 end
 
@@ -669,7 +783,7 @@ logw.setBackgroundColor(colors.black) logw.clear()
 ev("START", "station %d, monitor %s, drone %s, arm %s", os.getComputerID(), mon and peripheral.getName(mon) or "none",
     tostring(cfg.drone or "auto"), tostring(cfg.arm or "auto"))
 say("HELP", "type help for commands")
-local ok, err = pcall(parallel.waitForAny, inputLoop, radioLoop, pingLoop, function() drawLoop(mon) end, touchLoop, jobLoop)
+local ok, err = pcall(parallel.waitForAny, inputLoop, radioLoop, pingLoop, function() drawLoop(mon) end, touchLoop, jobLoop, remoteLoop)
 G.flush()
 if rec then rec.close() end
 if telew then telew.close() end
