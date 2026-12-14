@@ -14,7 +14,10 @@ local verbose = arg and arg[1] == "v"
 -- plant flags (any arg): swap = the cfg's prop 1 is really the right wing; tiltrev = the gyros
 -- push opposite to their tilt; cfgtilt = drone.cfg says gyroTilt = -1
 local FLAG = {}
-for _, a in ipairs(arg or {}) do FLAG[a] = true end
+for _, a in ipairs(arg or {}) do
+    local k, v = a:match("^(%u+)=(.+)$")      -- VC=30 (vCruise), KA=0.38 (sails, truth + cfg), LEG=800
+    if k then FLAG[k] = tonumber(v) else FLAG[a] = true end
+end
 local V = require("vec")
 local FS = require("flightsim")
 
@@ -36,8 +39,8 @@ local hwst = {rsc = {0, 0, 0, 0}, free = {false, false, false, false}, lim = {0,
 local function thrustSign(i) return V.sign(hwst.rsc[i]) * hwst.hand[i] end
 local sim
 sim = FS.new{srcdir = SRCDIR, model = model, elZero = {0, 0}, pos = HOME, q = NOSE_UP,
-             capacity = 7 * ENGINE_SU, ground = 40,
-             truthParams = FLAG.kA25 and {kA = 0.25} or FLAG.weaksails and {kA = 0.6} or nil,    -- in game the sails gave ~0.64x the mod's numbers
+             capacity = (tonumber(model.engines) or 7) * ENGINE_SU, ground = 40,
+             truthParams = FLAG.KA and {kA = FLAG.KA} or FLAG.kA25 and {kA = 0.25} or FLAG.weaksails and {kA = 0.6} or nil,    -- in game the sails gave ~0.64x the mod's numbers
              elevRpm = function(i, err) return sim.cmd.erpm and sim.cmd.erpm[i] or 0 end}   -- same tick as the props
 
 local function simCmd()
@@ -121,8 +124,8 @@ CC.files["drone.cfg"] = textutils.serialise({
     elevons = {{motor = "rsc_3", spring = "spring_1", bearing = "bearing_1", relay = "relay_3", sign = 1},
                {motor = "rsc_4", spring = "spring_2", bearing = "bearing_2", relay = "relay_4", sign = 1}},
     connector = "connector_0", connRelay = "relay_c", sensors = {}, gyroTilt = FLAG.cfgtilt and -1 or nil,
-    wingFlight = FLAG.wing or nil, params = FLAG.kA25 and {kA = 0.25} or nil,
-    nav = FLAG.v25 and {vCruise = 25} or FLAG.v22 and {vCruise = 22} or FLAG.vmax and {vCruise = 60} or FLAG.fast and {vCruise = 30} or FLAG.mid and {vCruise = 20} or nil,
+    wingFlight = FLAG.wing or nil, params = FLAG.KA and {kA = FLAG.KA} or FLAG.kA25 and {kA = 0.25} or nil,
+    nav = FLAG.VC and {vCruise = FLAG.VC} or FLAG.v25 and {vCruise = 25} or FLAG.v22 and {vCruise = 22} or FLAG.vmax and {vCruise = 60} or FLAG.fast and {vCruise = 30} or FLAG.mid and {vCruise = 20} or nil,
     ctl = (function()
         local c = {}
         if FLAG.twist then c.hoverTwist = {use = 0.6, wmax = 0.6} end
@@ -157,7 +160,14 @@ CC.tick = function(T)
     if not N then return end
     if N.mode == "GOTO" or N.mode == "ORBIT" then
         local C = package.loaded["ctl"]
-        stats.maxVh = math.max(stats.maxVh, math.sqrt(sim.v[1] ^ 2 + sim.v[3] ^ 2))
+        local vhNow = math.sqrt(sim.v[1] ^ 2 + sim.v[3] ^ 2)
+        stats.maxVh = math.max(stats.maxVh, vhNow)
+        stats.maxRpm = math.max(stats.maxRpm or 0, math.abs(hwst.rsc[1]), math.abs(hwst.rsc[2]))
+        if vhNow > (stats.maxVh2 or 0) - 0.5 and vhNow > 8 then     -- the nose at (near) top speed
+            stats.maxVh2 = math.max(stats.maxVh2 or 0, vhNow)
+            stats.noseAtTop = math.deg(math.asin(math.max(-1, math.min(1, V.qrot(sim.q, {1, 0, 0})[2]))))
+            stats.altAtTop = sim.p[2]
+        end
         local wcNow = (C and C.dbg and C.dbg.wc) or 0
         stats.maxWc = math.max(stats.maxWc, wcNow)
         -- wing-borne: the sails lift toward the dorsal (+y) only, so it must face up
@@ -244,7 +254,7 @@ CC.tick = function(T)
             local E = package.loaded["est"]
             local b = (E and E.s and E.s.belly) or 0
             local cv = {math.sin(math.rad(b)), 0, -math.cos(math.rad(b))}
-            local L = FLAG.long and 500 or 90
+            local L = FLAG.LEG or FLAG.long and 500 or 90
             marks.out = {sim.p[1] - L * cv[1], 90, sim.p[3] - L * cv[3]}
             cmd(string.format("goto %.0f %.0f %.0f", marks.out[1], marks.out[2], marks.out[3])) phase = "wingout"
         end
@@ -328,6 +338,8 @@ if FLAG.wing then
 all = check("wing: kept height wing-borne (cruise alt 90, max 5 below)", stats.wingMinY > 85, string.format("min y %.1f", stats.wingMinY)) and all
 if FLAG.orbit then all = check("wing: orbit wing-borne, height kept", stats.orbitMaxWc > 0.9 and stats.orbitMinY > 85,
     string.format("orbit wc max %.2f min y %.1f", stats.orbitMaxWc, stats.orbitMinY)) and all end
+say(string.format("top speed %.1f b/s: nose %.0f deg above horizontal, y %.1f; max prop rpm %.0f", stats.maxVh2 or 0,
+    stats.noseAtTop or 0, stats.altAtTop or 0, stats.maxRpm or 0))
 say(string.format("flattest nose while wing-borne: %.0f deg above horizontal", math.deg(math.asin(math.max(-1, math.min(1, stats.minNoseUp))))))
 all = check("wing: out and back", marks["arrived out"] ~= nil and marks["arrived back"] ~= nil) and all
 all = check("wing: fully wing-borne (wc 1)", stats.maxWc > 0.95, string.format("wc max %.2f, %.0f s over 0.3, top speed %.1f b/s",
