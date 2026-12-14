@@ -61,6 +61,7 @@ MASS = {
     "create:white_sail": 0.25, "create:sail_frame": 0.25, "minecraft:white_wool": 0.25,
     "create:shaft": 0.5, "create:cogwheel": 0.5, "create:large_cogwheel": 0.5,
     "simulated:swivel_bearing": 0.75, "simulated:docking_connector": 1.0,
+    "create:brass_block": 4.0,                                  # in-game kpg (ballast)
     # #sable:light (0.5)
     "minecraft:barrel": 0.5, "create:andesite_funnel": 0.5, "create:brass_funnel": 0.5,
     "create:andesite_encased_shaft": 0.5, "create:andesite_encased_cogwheel": 0.5,
