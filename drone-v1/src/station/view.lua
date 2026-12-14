@@ -343,12 +343,28 @@ local function drawFlight(S)
     line("link", string.format("drone heard %s s ago, it heard us %s s ago", fmt(S.teleAge, "%.1f"), fmt(t.link, "%.1f")),
         (S.teleAge or 99) > 2 and colors.red or colors.white)
     line("loop", string.format("%s ms/tick, %s late ticks", fmt(t.tickMs, "%.0f"), fmt(t.late, "%d")))
+    -- power: bar + percent. Generation = capacity / every engine (2048 SU each); use = load / capacity
     local st = t.stress or {}
-    line("stress", string.format("%s / %s SU, props max %s rpm%s", fmt(st.load, "%.0f"), fmt(st.cap, "%.0f"),
-        fmt(st.propMax, "%.0f"), st.over and "  OVERSTRESSED" or ""),
-        (st.over or (st.load and st.cap and st.load > 0.85 * st.cap)) and colors.red or colors.white)
-    line("fuel", string.format("%s s left, %s items, %s engines lit", fmt(t.fuel, "%.0f"), fmt(t.fuelItems, "%d"),
-        fmt(t.lit, "%d")), (t.fuel and t.fuel < 300) and colors.orange or colors.white)
+    local function pct(v) return v and string.format("%3.0f%%", v * 100) or "  ?" end
+    local gen = st.gen or (st.cap and st.capMax and st.capMax > 0 and st.cap / st.capMax)
+    local use = st.use or (st.load and st.cap and st.cap > 0 and st.load / st.cap)
+    g:text(2, y, "generation", colors.lightGray)
+    bar(14, y, 20, gen, 1, (gen and gen < 0.5) and colors.orange or colors.yellow)
+    g:text(36, y, string.format("%s  %s / %s SU  %s/%s engines", pct(gen), fmt(st.cap, "%.0f"), fmt(st.capMax, "%.0f"),
+        fmt(t.lit, "%d"), fmt(t.engines, "%d")), colors.white)
+    y = y + 1
+    local hot = st.over or (use and use > 0.85)
+    g:text(2, y, "stress use", colors.lightGray)
+    bar(14, y, 20, use, 1, hot and colors.red or colors.green)
+    g:text(36, y, string.format("%s  %s SU, props max %s rpm%s", pct(use), fmt(st.load, "%.0f"),
+        fmt(st.propMax, "%.0f"), st.over and "  OVERSTRESSED" or ""), hot and colors.red or colors.white)
+    y = y + 1
+    local ff = t.fuelFrac
+    g:text(2, y, "fuel", colors.lightGray)
+    bar(14, y, 20, ff, 1, (ff and ff < 0.1) and colors.red or (ff and ff < 0.25) and colors.orange or colors.lime)
+    g:text(36, y, string.format("%s  %s s (+engines %s s), %s items stored", pct(ff), fmt(t.fuel, "%.0f"),
+        fmt(t.fuelAll, "%.0f"), fmt(t.fuelItems, "%d")), (t.fuel and t.fuel < 300) and colors.orange or colors.white)
+    y = y + 1
     line("model", string.format("kT %s kA %s  learned cT %s cA %s  %s", fmt(t.kT, "%.2f"), fmt(t.kA, "%.2f"),
         fmt(t.cT, "%.2f"), fmt(t.cA, "%.2f"), t.learn and "learning" or "fixed"))
     -- attitude: the nose in side view (right half of the screen)

@@ -208,7 +208,8 @@ local function runCommand(c, from)
         return true, string.format("load %.0f / cap %.0f SU (budget %.0f%s), props max %.0f rpm, k prop %.0f/%.0f elev %.0f/%.0f%s; fuel %s",
             st.load, st.cap, st.budget, PW.capLearned and string.format(", learned %.0f", PW.capLearned) or "", st.propMax,
             PW.kProp[1], PW.kProp[2], PW.kElev[1], PW.kElev[2], st.over and " OVERSTRESSED" or "",
-            fu.secs and string.format("%.0f s, %d items", fu.secs, fu.items) or "unknown")
+            fu.secs and string.format("%.0f%%, %.0f s read (%.0f s with the engines' estimate), %d items, %s/%d engines lit",
+                (fu.frac or 0) * 100, fu.secs, fu.secsAll or fu.secs, fu.items, tostring(fu.lit or "?"), PW.engines) or "unknown")
     end
     if cmd == "restart" then
         -- reload drone.lua (new code): a reboot, so startup.lua runs it again. Docked, the
@@ -335,8 +336,10 @@ local function telemetry(s, dbg, cmd, hs, sens)
         conn = hs.connected, dockArm = D.dockArm, connOn = D.connOn, connRelay = D.cfg.connRelay ~= nil, sens = sens, tickMs = D.tickMs, late = D.late,
         plan = N.planVersion, msgs = D.msgs, home = N.cfg.home, phase = N.phase, dockAt = N.dockAt,
         vcmd = D.lastRef and D.lastRef.vcmd, amax = D.lastRef and D.lastRef.amax,
-        fuel = PW.fuel.secs, fuelItems = PW.fuel.items, lit = PW.fuel.lit,
-        stress = {load = PW.state.load, cap = PW.state.cap, over = PW.state.over, propMax = PW.state.propMax}}
+        fuel = PW.fuel.secs, fuelAll = PW.fuel.secsAll, fuelItems = PW.fuel.items, fuelFrac = PW.fuel.frac,
+        lit = PW.state.lit or PW.fuel.lit, engines = PW.engines,
+        stress = {load = PW.state.gaugeLoad or PW.state.load, cap = PW.state.cap, capMax = PW.state.capMax,
+                  gen = PW.state.genFrac, use = PW.state.useFrac, over = PW.state.over, propMax = PW.state.propMax}}
     local dcp, dcd = N.dockConn()
     if dcp then t.dockConn = {dcp[1], dcp[2], dcp[3], dcd[1], dcd[2], dcd[3]} end   -- connector pose at the dock point
     if s then
@@ -519,8 +522,8 @@ local function draw()
         string.format("kT %.2f kA %.2f  learn %s", A.params.kT, A.params.kA, D.learn and "on" or "off"),
         string.format("link %s  tick %sms late %d", K.stationAge() and string.format("%.0fs", K.stationAge()) or "-",
             tostring(D.tickMs), D.late),
-        string.format("fuel %s  stress %.0f/%.0f%s", PW.fuel.secs and string.format("%.0fs (%d items)", PW.fuel.secs, PW.fuel.items) or "?",
-            PW.state.load, PW.state.cap, PW.state.over and " OVERSTRESSED" or ""),
+        string.format("fuel %s  stress %.0f/%.0f%s", PW.fuel.frac and string.format("%.0f%% %.0fs", PW.fuel.frac * 100, PW.fuel.secs) or "?",
+            PW.state.gaugeLoad or PW.state.load, PW.state.cap, PW.state.over and " OVERSTRESSED" or ""),
         hw.state.connected and ("latched: " .. tostring(hw.state.connected)) or "",
     }
     for i, m in ipairs(D.msgs) do lines[#lines + 1] = m end

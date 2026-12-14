@@ -177,6 +177,7 @@ function M.read()
         end
         kin.enginesLit, kin.engineCap = lit, cap
     end
+    kin.enginesWired = #M.found.engine     -- power.lua trusts the wired count only if it is every engine
     -- a stressometer on the drivetrain: the network's real load and capacity (free reads)
     local gg = M.found.gauge[1] and P[M.found.gauge[1]]
     if gg then

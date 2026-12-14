@@ -111,7 +111,7 @@ local function header()
     head.write(string.format(" drone %s %s | %s | fuel %s%s | arm %s%s | %s",
         tostring(S.droneId or "?"), modeLabel(t),
         t.p and string.format("%.0f %.0f %.0f %.1fb/s", t.p[1], t.p[2], t.p[3], t.speed or 0) or "-",
-        t.fuel and string.format("%.0fs", t.fuel) or "?", (t.stress and t.stress.over) and " OVERSTRESS" or "",
+        t.fuelFrac and string.format("%.0f%%", t.fuelFrac * 100) or t.fuel and string.format("%.0fs", t.fuel) or "?", (t.stress and t.stress.over) and " OVERSTRESS" or "",
         a.t and (os.clock() - a.t < 3 and (a.busy and "busy" or "idle") or "LOST") or "?",
         a.holding and " holding" or "", S.job and (S.job.name .. ":" .. (S.job.step or "")) or (S.replay and "REPLAY" or "")):sub(1, tw))
     inw.restoreCursor()

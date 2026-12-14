@@ -17,9 +17,21 @@
 -- it happens: the elevons drop to 1 rpm, the props to 85% until it clears, and the capacity
 -- is learned down to the load that overstressed it (engines not wired = capacity is a guess).
 --
+-- Most engines are NOT on the CC network, so the capacity is never counted from the wired ones:
+-- it is the stressometer's reading, else every engine (P.engines x 2048 SU), learned down on an
+-- overstress. Lit engines = gauge capacity / 2048. The station shows generation as a % of the
+-- all-engines maximum and the load as a % of what is generated.
+--
 -- Fuel: a portable engine burns 1 tick of fuel per game tick while lit, whatever the load
--- (furnace burn times: coal 1600 ticks). Fuel in the wired barrels/depots (+ in the engines
--- when they are wired) / lit engines = seconds left.
+-- (furnace burn times: coal 1600 ticks). It holds one 64-item slot plus the item burning
+-- (getTotalBurnTime = burning + count x item burn). Coal sits in the barrels and depots (read),
+-- the wired engines (read), the unwired engines and the arm's hand (not readable: estimated by
+-- a balance - what leaves the barrels/depots goes into the arm/engines, lit engines burn 1
+-- tick/tick; at boot the lit ones are assumed full).
+--   fuel % = all of that / (barrels full + every engine full), 0 only when the barrels and
+--   depots are empty and no engine is lit.
+--   secs (low-fuel RTH) = what is READ (barrels, depots, wired engines) / lit engines - it
+--   does not lean on the estimate; secsAll counts the estimate too.
 local V = require("vec")
 local P = {}
 
@@ -33,6 +45,10 @@ P.RPM_MAX = 256
 P.SHED_S = 1.0           -- s to keep shedding after an overstress clears
 
 P.engines = 7
+P.STACK = 64             -- coal per slot
+P.COAL = 1600            -- ticks per coal: the reference fuel for the full mark
+P.ENGINE_FULL = (P.STACK + 1) * P.COAL   -- slot full + one burning
+P.HAND = P.STACK * P.COAL                -- the arm's hand at most
 P.kProp = {16, 16}       -- SU/rpm per prop (8 blades)
 P.kElev = {20, 20}       -- SU/rpm per elevon drive
 P.capLearned = nil       -- capacity learned from an overstress (engines not wired); cleared at launch
@@ -69,13 +85,21 @@ end
 
 local function capacity()
     local st = P.state
-    local cap
-    if st.enginesLit then cap = st.enginesLit * P.ENGINE_SU
-    else cap = P.engines * P.ENGINE_SU end
-    if st.engineCap and st.engineCap > 0 then cap = st.engineCap end     -- measured from wired engines
     if st.gaugeCap then return st.gaugeCap end                           -- stressometer: the real thing
+    local cap = P.engines * P.ENGINE_SU
+    -- the wired engines' sum only when every engine is wired (a few wired say nothing about the rest)
+    if st.engineCap and st.engineCap > 0 and (st.enginesWired or 0) >= P.engines then cap = st.engineCap end
     if P.capLearned then cap = math.min(cap, P.capLearned) end
     return cap
+end
+
+-- engines lit: from the stressometer's capacity, or the wired engines if they are all wired; nil = unknown
+function P.litEngines()
+    local st = P.state
+    -- the raw gauge reading: 0 there means every engine is out (the budget ignores a 0, this doesn't)
+    if st.gaugeRaw then return V.clamp(math.floor(st.gaugeRaw / P.ENGINE_SU + 0.5), 0, P.engines) end
+    if st.enginesLit and (st.enginesWired or 0) >= P.engines then return st.enginesLit end
+    return nil
 end
 
 -- once per tick, after hw.read(): hs.kin = {over, kProp = {}, kElev = {}, engineCap, enginesLit}
@@ -85,9 +109,12 @@ function P.update(hs, now)
         if k.kProp and k.kProp[i] and k.kProp[i] > 0 then P.kProp[i] = k.kProp[i] st.measured = true end
         if k.kElev and k.kElev[i] and k.kElev[i] > 0 then P.kElev[i] = k.kElev[i] end
     end
-    st.enginesLit, st.engineCap = k.enginesLit, k.engineCap
+    st.enginesLit, st.engineCap, st.enginesWired = k.enginesLit, k.engineCap, k.enginesWired
+    st.gaugeRaw = tonumber(k.gaugeCap)
     st.gaugeCap = (k.gaugeCap and k.gaugeCap > 0) and k.gaugeCap or nil
     st.cap = capacity()
+    st.capMax = P.engines * P.ENGINE_SU
+    st.lit = P.litEngines()
     local mine = P.kProp[1] * cmdRpm[1] + P.kProp[2] * cmdRpm[2] + P.kElev[1] * cmdErpm[1] + P.kElev[2] * cmdErpm[2]
     if k.gaugeLoad and st.gaugeCap then
         -- what the gauge sees beyond the props and elevons (the arm etc.), smoothed; the
@@ -117,6 +144,12 @@ function P.update(hs, now)
     end
     st.over = k.over and true or false
     st.shed = now < st.shedUntil
+    -- for the station: generation as a fraction of all engines, use as a fraction of generation
+    -- (the gauge's load when there is one, else the modelled load)
+    local gen = st.gaugeRaw or st.cap
+    local load = st.gaugeRaw and (k.gaugeLoad or 0) or st.load
+    st.genFrac = st.capMax > 0 and gen / st.capMax or 0
+    st.useFrac = gen > 0 and load / gen or (load > 0 and 1 or 0)
     return st
 end
 
@@ -158,36 +191,61 @@ end
 P.burnOf = burnOf
 
 -- main-thread calls (inventory list): run from a slow loop, not the control tick.
--- invs = {name = peripheral}, engines = {name = peripheral}
+-- invs = {name = peripheral} (barrels count toward the full mark, depots don't),
+-- engines = {name = peripheral} (the wired ones)
+local slots = {}     -- inventory name -> size(), read once
 function P.readFuel(invs, engines, now)
-    local ticks, items, unknown = 0, 0, {}
-    for _, inv in pairs(invs) do
+    local store, items, unknown, barrelCap = 0, 0, {}, 0
+    for name, inv in pairs(invs) do
         local ok, l = pcall(inv.list)
         if ok and type(l) == "table" then
             for _, it in pairs(l) do
                 local b = burnOf(it.name)
-                if b then ticks, items = ticks + b * it.count, items + it.count
+                if b then store, items = store + b * it.count, items + it.count
                 else unknown[it.name] = (unknown[it.name] or 0) + it.count end
             end
         end
+        if not name:find("depot") then
+            if not slots[name] then local oks, n = pcall(inv.size) slots[name] = oks and tonumber(n) or 27 end
+            barrelCap = barrelCap + slots[name] * P.STACK * P.COAL
+        end
     end
-    local engTicks, lit, n = nil, 0, 0
+    local wiredTicks, wiredLit, nWired = 0, 0, 0
     for _, e in pairs(engines) do
-        n = n + 1
+        nWired = nWired + 1
         local okb, bt = pcall(e.getTotalBurnTime)
-        if okb and type(bt) == "number" then engTicks = (engTicks or 0) + bt end
+        if okb and type(bt) == "number" then wiredTicks = wiredTicks + bt end
         local okl, l = pcall(e.isLit)
-        if okl and l then lit = lit + 1 end
+        if okl and l then wiredLit = wiredLit + 1 end
     end
-    local burning = n > 0 and lit or P.engines
-    if n == 0 and P.state.gaugeCap then          -- stressometer: capacity says how many are lit
-        burning = math.max(1, math.floor(P.state.gaugeCap / P.ENGINE_SU + 0.5))
-        lit = burning
-    end
+    local lit = P.litEngines()
+    if not lit and nWired >= P.engines then lit = wiredLit end
+    local nU = math.max(0, P.engines - nWired)                       -- engines nobody can read
+    local litU = lit and math.max(0, lit - wiredLit) or nil
     local f = P.fuel
-    f.ticks, f.items, f.unknown, f.engineTicks, f.lit = ticks + (engTicks or 0), items, unknown, engTicks,
-        (n > 0 or P.state.gaugeCap) and lit or nil
-    f.secs = burning > 0 and (f.ticks / burning / 20) or 0
+    -- the unwired engines + the arm's hand: a balance, clamped to what they can hold
+    local dt = f.t and math.max(0, now - f.t) or 0
+    local burnU = litU or nU
+    if f.est == nil then
+        f.est = burnU * P.ENGINE_FULL
+    else
+        local moved = math.max(0, (f.store or store) - store)        -- left the barrels/depots
+        f.est = f.est + moved - burnU * dt * 20
+    end
+    local hi = nU * P.ENGINE_FULL + P.HAND
+    if lit and litU == 0 and store == 0 then hi = 0 end             -- nothing lit, nothing stored: empty
+    local lo = (litU and litU > 0) and litU * 20 or 0                -- a lit engine has something in it
+    f.est = V.clamp(f.est, lo, math.max(lo, hi))
+    f.store = store
+    local burning = lit or P.engines
+    local read = store + wiredTicks
+    f.ticks, f.items, f.unknown, f.engineTicks, f.lit, f.wired = read, items, unknown, nWired > 0 and wiredTicks or nil, lit, nWired
+    f.total = read + f.est
+    f.full = barrelCap + P.engines * P.ENGINE_FULL
+    f.frac = f.full > 0 and math.min(1, f.total / f.full) or nil
+    if f.frac and f.total > 0 then f.frac = math.max(f.frac, 0.01) end   -- never 0% while anything is left
+    f.secs = burning > 0 and (read / burning / 20) or 0
+    f.secsAll = burning > 0 and (f.total / burning / 20) or 0
     f.t = now
     return f
 end
