@@ -374,6 +374,8 @@ function JOBS.launch()
         step("arm: still holding?")
         local seq = toArm("held drone")
         pcall(waitFor, "arm", 8, function() return armHolding() or (S.acks[seq] and S.acks[seq].done) end)
+        -- its done reply can beat the next cl6_status beat (once a second) that says holding
+        if S.acks[seq] and S.acks[seq].ok and S.acks[seq].done then pcall(waitFor, "arm beat", 2.5, armHolding) end
     end
     if not armHolding() then fail("the arm isn't holding the drone (dock first)") end
     local function armStillHolds()
