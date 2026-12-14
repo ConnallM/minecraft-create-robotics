@@ -2,18 +2,21 @@
 -- per cell via gfx.lua). Row 1 = tabs + mode + KILL, last row = latest event.
 --
 -- Pages (touch a tab):
---   MAP      top-down X/Z, EAST up (the monitor faces east; south is right): mapped obstacles (shaded by height against the
---            drone), dock point + belly direction, planned route (yellow), predicted
---            path (cyan, dashed), actual track coloured by mode, drone + velocity,
---            goal. Touch the map to pick a point, then GO / ORBIT / HOLD / X.
---            Auto: centred between the drone and the dock point (the arm) and zoomed
---            out to keep both in frame. + / - zoom by hand, C back to auto.
+--   MAP      top-down X/Z, EAST up (the monitor faces east; south is right): the route still
+--            to fly (yellow, dotted; orbits as circles with a tangent exit to the next move:
+--            the next queued script move, else home), the drone as a chevron (belly direction
+--            in a hover, nose in wing flight), the arm pointing at the dock spot (or at the
+--            drone it holds), speed / height / heading / fuel / power in the corners.
+--            Touch the map to pick a point, then GO / ORBIT / HOLD / X.
+--            Auto: zoomed to keep the drone, the arm and the route in frame.
+--            + / - zoom by hand, C back to auto.
 --   PROFILE  distance along the route vs height: obstacles near the route
 --            (terrain), planned height, actual track, the drone.
 --   FLIGHT   mode/phase/status, speeds, attitude, prop rpm (cmd vs actual), elevons,
 --            optical ranges, link, loop timing, learned model.
---   DOCK     drone vs dock point (top and side views, 3 blocks each way), the
---            distance over the last 30 s, readiness, arm state, connector state.
+--   DOCK     head-on view of the drone against the dock spot (3 blocks each way), coloured
+--            by distance (red far .. yellow .. lime in position, green latched), the distance
+--            over the last 30 s, readiness, arm state, connector state.
 local gfx = require("gfx")
 local W = {}
 
@@ -50,57 +53,260 @@ local function button(x, y, label, fg, bg, action)
 end
 
 -- ---------------------------------------------------------------- map
+-- Only what matters for flying it: the route still to fly (yellow, dotted), orbits as circles
+-- with a smooth (tangent) exit to whatever comes next, the drone as a chevron pointing the way
+-- it faces (the belly in a hover, the nose in wing flight), the arm with its boom pointing at
+-- the dock spot (or at the drone while it holds it), and a few numbers in the corners.
+local ROUTE, ARMC = colors.yellow, colors.lightBlue
+
 local function mapArea() return 0, 3, CW * 2 - 1, (CH - 1) * 3 - 1 end   -- pixel box (rows 2..CH-1)
 
 local function dockOf(S)
     local t = S.tele
     local h = (t and t.home) or S.home
-    return h and h.dock
+    return h and h.dock, h and h.belly
 end
 
-local function mapCenter(S)
+-- compass degrees (0 N, 90 E) -> world (dx, dz)
+local function compass(deg) local r = math.rad(deg) return math.sin(r), -math.cos(r) end
+local function compassName(deg)
+    return ({"N", "NE", "E", "SE", "S", "SW", "W", "NW"})[math.floor(((deg % 360) + 22.5) / 45) % 8 + 1]
+end
+local function dist2(a, b) return math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2) end
+
+local ATTACHED = {DOCKED = true, PRELAUNCH = true, LATCHED = true, PARKED = true}
+local AIRBORNE = {LAUNCH = true, HOLD = true, GOTO = true, ORBIT = true, DOCKHOLD = true, DESCEND = true}
+
+-- ---- the route, in world (x, z): {lines = {{a, b}...}, circles = {{c, r}...}, goal = {x, z}, togo = blocks}
+-- Built fresh every frame from the drone's telemetry, its plan and the moves still queued in a
+-- remote script, so a new command, a cancelled orbit or a new orbit shows at once.
+local function tangentExit(o, dest)
+    -- the point where a drone going round o (direction o.dir) leaves along a tangent toward dest
+    local cx, cz, r = o.c[1], o.c[3], o.r
+    local dx, dz = dest[1] - cx, dest[2] - cz
+    local d = math.sqrt(dx * dx + dz * dz)
+    if d <= r + 0.5 then
+        if d < 1e-6 then return {cx + r, cz} end
+        return {cx + dx / d * r, cz + dz / d * r}
+    end
+    local th, al = math.atan2(dz, dx), math.acos(r / d)
+    local best
+    for _, a in ipairs({th + al, th - al}) do
+        local rx, rz = math.cos(a), math.sin(a)
+        local px, pz = cx + rx * r, cz + rz * r
+        local tx, tz = -rz * (o.dir or 1), rx * (o.dir or 1)       -- direction of travel (nav.lua)
+        if (dest[1] - px) * tx + (dest[2] - pz) * tz > 0 then best = {px, pz} end
+    end
+    return best or {cx + dx / d * r, cz + dz / d * r}
+end
+
+local function buildRoute(S)
+    local t = S.tele or {}
+    local R = {lines = {}, circles = {}, togo = 0}
+    if not t.p then return R end
+    local dock, belly = dockOf(S)
+    local cur = {pt = {t.p[1], t.p[3]}}           -- where the drone will be: a point or an orbit
+    local counting = true                          -- still on the current leg (distance to go)
+    local function seg(a, b)
+        R.lines[#R.lines + 1] = {a, b}
+        if counting then R.togo = R.togo + dist2(a, b) end
+    end
+    local function goTo(p)
+        local a = cur.orbit and tangentExit(cur.orbit, p) or cur.pt
+        seg(a, p)
+        cur = {pt = p}
+    end
+    local function orbit(o)
+        local c = {o.c[1], o.c[3]}
+        if cur.orbit then
+            -- orbit to orbit: leave toward the new circle's nearest point
+            local d = dist2(cur.orbit.c and {cur.orbit.c[1], cur.orbit.c[3]} or c, c)
+            local from = {cur.orbit.c[1], cur.orbit.c[3]}
+            local e = d > 1e-6 and {c[1] + (from[1] - c[1]) / d * o.r, c[2] + (from[2] - c[2]) / d * o.r} or {c[1] + o.r, c[2]}
+            goTo(e)
+        elseif dist2(cur.pt, c) > 1e-6 then
+            local d = dist2(cur.pt, c)
+            local e = {c[1] + (cur.pt[1] - c[1]) / d * o.r, c[2] + (cur.pt[2] - c[2]) / d * o.r}
+            if math.abs(d - o.r) > 1 then goTo(e) end
+        end
+        R.circles[#R.circles + 1] = {o.c[1], o.c[3], o.r}
+        cur = {orbit = o}
+    end
+    local function home()
+        if not dock then return end
+        local bx, bz = compass(belly or 0)
+        goTo({dock[1] - bx * 12, dock[3] - bz * 12})      -- the approach point (nav.lua rth)
+        goTo({dock[1], dock[3]})
+    end
+
+    -- the leg being flown (or waiting for launch)
+    local m = t.mode
+    if m == "ORBIT" and t.orbit then
+        orbit(t.orbit)
+    elseif m == "DOCKHOLD" and dock then
+        goTo({dock[1], dock[3]})
+    elseif t.goal and (m == "GOTO" or (ATTACHED[m] and m ~= "PARKED") or m == "LAUNCH") then
+        local g = {t.goal[1], t.goal[3]}
+        local pl = S.plan
+        if m == "GOTO" and pl and pl.goal and dist2({pl.goal[1], pl.goal[3]}, g) < 1 and pl.path and #pl.path > 0 then
+            -- the waypoints still ahead: everything after the plan segment nearest the drone
+            local pts = {}
+            if pl.from then pts[1] = {pl.from[1], pl.from[3]} end
+            for _, q in ipairs(pl.path) do pts[#pts + 1] = {q[1], q[3]} end
+            pts[#pts + 1] = g
+            local bestI, bestD = 1, 1e18
+            for i = 1, #pts - 1 do
+                local a, b = pts[i], pts[i + 1]
+                local ex, ez = b[1] - a[1], b[2] - a[2]
+                local L2 = ex * ex + ez * ez
+                local u = L2 > 0 and math.max(0, math.min(1, ((cur.pt[1] - a[1]) * ex + (cur.pt[2] - a[2]) * ez) / L2)) or 0
+                local d = (cur.pt[1] - a[1] - ex * u) ^ 2 + (cur.pt[2] - a[2] - ez * u) ^ 2
+                if d < bestD then bestD, bestI = d, i end
+            end
+            for i = bestI + 1, #pts do goTo(pts[i]) end
+        else
+            goTo(g)
+        end
+        if t.orbit and t.after == "ORBIT" then orbit(t.orbit)       -- the circle marks the goal
+        elseif t.after == "DOCKHOLD" and dock then goTo({dock[1], dock[3]})
+        else R.goal = g end
+    end
+    counting = false
+
+    -- then the moves still queued in a remote script
+    local queued = false
+    local sc = S.script
+    if sc and sc.lines then
+        for i = sc.i + 1, #sc.lines do
+            local w = {}
+            for a in sc.lines[i]:gmatch("%S+") do w[#w + 1] = a end
+            local c, n = (w[1] or ""):lower(), function(k) return tonumber(w[k]) end
+            if c == "goto" and n(2) and n(3) then goTo(n(4) and {n(2), n(4)} or {n(2), n(3)}) queued = true
+            elseif c == "fly" and n(2) and n(3) then goTo({n(2), n(3)}) queued = true
+            elseif c == "orbit" and n(2) and n(3) then
+                orbit({c = {n(2), 0, n(3)}, r = n(4) or 24, dir = 1}) queued = true
+            elseif c == "rth" or c == "home" or c == "recover" or c == "dock" then home() queued = true break
+            elseif c == "hold" or c == "hover" or c == "kill" or c == "descend" then break end
+        end
+    end
+    -- an orbit goes on until told otherwise; that is nearly always back to the arm
+    if not queued and cur.orbit and AIRBORNE[m] then home() end
+    return R
+end
+
+-- ---- view: auto = everything that matters in frame (drone, arm, route); power-of-2 zoom
+local function mapCenter(S, R)
     if W.center then return W.center[1], W.center[2] end
-    local t = S.tele
-    local d = dockOf(S)
-    if t and t.p and d and W.auto then return (t.p[1] + d[1]) / 2, (t.p[3] + d[3]) / 2 end
-    if t and t.p then return t.p[1], t.p[3] end
-    if d then return d[1], d[3] end
-    return 0, 0
+    local t, dock = S.tele, dockOf(S)
+    local x0, z0, x1, z1 = 1e18, 1e18, -1e18, -1e18
+    local function add(x, z, r)
+        r = r or 0
+        if x - r < x0 then x0 = x - r end if x + r > x1 then x1 = x + r end
+        if z - r < z0 then z0 = z - r end if z + r > z1 then z1 = z + r end
+    end
+    if t and t.p then add(t.p[1], t.p[3]) end
+    if W.auto then
+        if dock then add(dock[1], dock[3], 6) end
+        for _, l in ipairs(R.lines) do add(l[1][1], l[1][2]) add(l[2][1], l[2][2]) end
+        for _, c in ipairs(R.circles) do add(c[1], c[2], c[3]) end
+    end
+    if x0 > x1 then return 0, 0 end
+    return (x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0
 end
 
--- auto zoom: the smallest power-of-2 blocks/pixel (from 0.5) that keeps the drone and the
--- dock point inside the middle 80% of the map (east up: x runs up the screen, z across)
-local function autoZoom(S)
-    local t, d = S.tele, dockOf(S)
-    if not (W.auto and W.center == nil and t and t.p and d) then return end
+local function autoZoom(S, R)
+    if not (W.auto and W.center == nil) then return end
+    local _, _, sx, sz = mapCenter(S, R)
+    if not sx then return end
     local x0, y0, x1, y1 = mapArea()
-    local need = math.max(math.abs(t.p[3] - d[3]) / (0.8 * (x1 - x0)), math.abs(t.p[1] - d[1]) / (0.8 * (y1 - y0)))
-    local z = 0.5
+    -- east up: world x runs up the screen, z across. Leave room for the corner text.
+    local need = math.max(sz / (0.75 * (x1 - x0)), sx / (0.7 * (y1 - y0)))
+    local z = 0.25
     while z < need and z < 64 do z = z * 2 end
     W.zoom = z
 end
 
 -- east up, south right: screen right = world +z, screen up = world +x
-local function toPx(S, x, z)
+local VIEW = {cx = 0, cz = 0}
+local function toPx(x, z)
     local x0, y0, x1, y1 = mapArea()
-    local cx, cz = mapCenter(S)
-    return (x0 + x1) / 2 + (z - cz) / W.zoom, (y0 + y1) / 2 - (x - cx) / W.zoom
+    return (x0 + x1) / 2 + (z - VIEW.cz) / W.zoom, (y0 + y1) / 2 - (x - VIEW.cx) / W.zoom
 end
-local function fromPx(S, px, py)
+local function fromPx(px, py)
     local x0, y0, x1, y1 = mapArea()
-    local cx, cz = mapCenter(S)
-    return cx - (py - (y0 + y1) / 2) * W.zoom, cz + (px - (x0 + x1) / 2) * W.zoom
+    return VIEW.cx - (py - (y0 + y1) / 2) * W.zoom, VIEW.cz + (px - (x0 + x1) / 2) * W.zoom
 end
--- a world direction (dx, dz) as a screen offset
+-- a world direction (dx, dz) as a screen direction
 local function dirPx(dx, dz) return dz, -dx end
 
-local function polyline(S, pts, col, dash)
-    local lx, ly
-    for _, p in ipairs(pts) do
-        local x, y = toPx(S, p[1], p[3])
-        if lx then g:line(lx, ly, x, y, col, dash) end
-        lx, ly = x, y
+-- dotted polyline in PIXELS: a 2-on / 2-off pattern that carries on across corners
+local function dotted(pts, col, phase)
+    phase = phase or 0
+    for i = 1, #pts - 1 do
+        local a, b = pts[i], pts[i + 1]
+        local L = math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+        if L > 4000 then L = 4000 end
+        local n = math.max(1, math.floor(L * 2))
+        for k = 0, n - 1 do
+            local s = phase + k * 0.5
+            if s % 5 < 2.5 then
+                local u = k / n
+                local x, y = a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u
+                local hl = VIEW.hole
+                -- keep clear of the drone's chevron (a cell holds only 2 colours)
+                if not hl or (x - hl[1]) ^ 2 + (y - hl[2]) ^ 2 > hl[3] * hl[3] then g:pixel(x, y, col) end
+            end
+        end
+        phase = phase + L
     end
+    return phase
+end
+
+local function drawRoute(R)
+    for _, l in ipairs(R.lines) do
+        local ax, ay = toPx(l[1][1], l[1][2])
+        local bx, by = toPx(l[2][1], l[2][2])
+        dotted({{ax, ay}, {bx, by}}, ROUTE)
+    end
+    for _, c in ipairs(R.circles) do
+        local cx, cy = toPx(c[1], c[2])
+        local r = c[3] / W.zoom
+        local n = math.max(24, math.min(240, math.floor(r * 1.5)))
+        local pts = {}
+        for i = 0, n do
+            local a = i / n * 2 * math.pi
+            pts[#pts + 1] = {cx + math.cos(a) * r, cy + math.sin(a) * r}
+        end
+        dotted(pts, ROUTE)
+        g:pixel(cx, cy, ROUTE)                 -- the centre
+    end
+    if R.goal then
+        local gx, gy = toPx(R.goal[1], R.goal[2])
+        g:ellipse(gx, gy, 4, 4, ROUTE)
+    end
+end
+
+-- the drone: a filled chevron, tip toward (ux, uy) on screen
+local function chevron(px, py, ux, uy, col)
+    local L, Wd = 7, 5
+    local vx, vy = -uy, ux
+    local function P(f, s) return {px + ux * f + vx * s, py + uy * f + vy * s} end
+    g:poly({P(L, 0), P(-L, Wd), P(-L * 0.3, 0), P(-L, -Wd)}, col)
+end
+
+-- the arm: a base on the belly side, a boom pointing at the spot it docks/launches at, a claw
+local function armIcon(px, py, ux, uy, gap)
+    -- (ux, uy) = screen direction from the spot toward the arm base; gap = room left at the spot
+    gap = gap or 4
+    local vx, vy = -uy, ux
+    local bx, by = px + ux * (gap + 8), py + uy * (gap + 8)
+    g:poly({{bx - 2, by - 2}, {bx + 2.5, by - 2}, {bx + 2.5, by + 2.5}, {bx - 2, by + 2.5}}, ARMC)
+    local tx, ty = px + ux * gap, py + uy * gap            -- the claw sits just short of the spot
+    g:line(bx, by, tx, ty, ARMC)
+    g:line(tx + vx * 3, ty + vy * 3, tx - vx * 3, ty - vy * 3, ARMC)
+    g:line(tx + vx * 3, ty + vy * 3, tx + vx * 3 - ux * 2, ty + vy * 3 - uy * 2, ARMC)
+    g:line(tx - vx * 3, ty - vy * 3, tx - vx * 3 - ux * 2, ty - vy * 3 - uy * 2, ARMC)
+    return bx, by
 end
 
 local function cross(x, y, col, r)
@@ -108,88 +314,75 @@ local function cross(x, y, col, r)
     g:line(x - r, y - r, x + r, y + r, col) g:line(x - r, y + r, x + r, y - r, col)
 end
 
+local function pctCol(v, lo, mid)
+    if not v then return colors.gray end
+    return v < lo and colors.red or v < mid and colors.orange or colors.lime
+end
+
 local function drawMap(S)
     local t = S.tele or {}
     local x0, y0, x1, y1 = mapArea()
-    autoZoom(S)
-    -- grid: a dot every 16, 64 or 256 blocks
-    local step = W.zoom <= 1 and 16 or W.zoom <= 4 and 64 or 256
-    local ax, az = fromPx(S, x0, y0)
-    local bx, bz = fromPx(S, x1, y1)
-    if ax > bx then ax, bx = bx, ax end
-    if az > bz then az, bz = bz, az end
-    if (bx - ax) / step < 40 and (bz - az) / step < 60 then
-        for gx = math.floor(ax / step) * step, bx, step do
-            for gz = math.floor(az / step) * step, bz, step do
-                local px, py = toPx(S, gx, gz)
-                g:pixel(px, py, colors.gray)
-            end
-        end
+    local R = buildRoute(S)
+    autoZoom(S, R)
+    VIEW.cx, VIEW.cz = mapCenter(S, R)
+    VIEW.hole = nil
+    if t.p then local hx, hy = toPx(t.p[1], t.p[3]) VIEW.hole = {hx, hy, 10} end
+    g:setClip(x0, y0, x1, y1)
+    drawRoute(R)
+    -- the arm: pointing at the drone it holds, else at the dock spot it will catch it at
+    local dock, hbelly = dockOf(S)
+    local held = t.p and t.belly and (t.conn or ATTACHED[t.mode]) and t.mode ~= "PARKED"
+    local spot, sb = nil, nil
+    if held then spot, sb = t.p, t.belly elseif dock then spot, sb = dock, hbelly end
+    local armBase
+    if spot then
+        local px, py = toPx(spot[1], spot[3])
+        local dx, dz = compass(sb or 0)
+        local ux, uy = dirPx(dx, dz)
+        if not held then g:pixel(px, py, ARMC) end
+        armBase = {armIcon(px, py, ux, uy, held and 9 or 4)}
     end
-    -- obstacles: shaded by height against the drone (red = above it)
-    local dy = t.p and t.p[2] or 1e9
-    for _, o in pairs(S.obs) do
-        local px, py = toPx(S, o[1], o[3])
-        if px >= x0 and px <= x1 and py >= y0 and py <= y1 then
-            local c = colors.gray
-            if o[2] > dy - 2 then c = colors.red elseif o[2] > dy - 8 then c = colors.orange end
-            g:pixel(px, py, c)
-            if W.zoom < 0.5 then g:pixel(px + 1, py, c) g:pixel(px, py + 1, c) g:pixel(px + 1, py + 1, c) end
-        end
-    end
-    -- dock point + where the belly faces (the arm is on that side)
-    local h = t.home or S.home
-    if h and h.dock then
-        local px, py = toPx(S, h.dock[1], h.dock[3])
-        g:ellipse(px, py, 3, 3, colors.green)
-        if h.belly then
-            local a = math.rad(h.belly)
-            local ddx, ddy = dirPx(math.sin(a), -math.cos(a))
-            g:line(px, py, px + ddx * 6, py + ddy * 6, colors.green)
-        end
-    end
-    -- actual track, coloured by mode
-    local lx, ly
-    for _, p in ipairs(S.trail) do
-        local px, py = toPx(S, p[1], p[3])
-        if lx and (math.abs(px - lx) + math.abs(py - ly)) < 40 then g:line(lx, ly, px, py, MODE_COL[p.m] or colors.white) end
-        lx, ly = px, py
-    end
-    -- planned route
-    local pl = S.plan
-    if pl and pl.goal then
-        local pts = {}
-        if pl.from then pts[1] = pl.from end
-        for _, p in ipairs(pl.path or {}) do pts[#pts + 1] = p end
-        pts[#pts + 1] = pl.goal
-        polyline(S, pts, colors.yellow)
-        local gx, gy = toPx(S, pl.goal[1], pl.goal[3])
-        cross(gx, gy, colors.magenta)
-    end
-    -- predicted path
-    if S.pred and #S.pred > 1 then polyline(S, S.pred, colors.cyan, true) end
-    -- the drone: ring + 2 s velocity vector
+    -- the drone
+    local face
     if t.p then
-        local px, py = toPx(S, t.p[1], t.p[3])
-        g:ellipse(px, py, 2, 2, MODE_COL[t.mode] or colors.white)
-        if t.v then
-            local vx, vy = dirPx(t.v[1], t.v[3])
-            g:line(px, py, px + vx * 2 / W.zoom, py + vy * 2 / W.zoom, colors.white)
-        end
+        local px, py = toPx(t.p[1], t.p[3])
+        local hover = (t.pitch or 90) >= 45
+        face = hover and t.belly or t.heading
+        local dx, dz = compass(face or 0)
+        local ux, uy = dirPx(dx, dz)
+        chevron(px, py, ux, uy, t.mode == "KILL" and colors.red or colors.white)
     end
-    -- picked point
     if W.pick then
-        local px, py = toPx(S, W.pick[1], W.pick[2])
+        local px, py = toPx(W.pick[1], W.pick[2])
         cross(px, py, colors.magenta, 3)
     end
-    -- overlay text
-    local scale = 20 * W.zoom
-    g:text(2, 2, string.format("E^ S> %.0f blk/20px %s", scale, W.center and "fixed" or W.auto and "auto" or "follow"), colors.lightGray)
-    local bx2 = CW - 8
-    button(bx2, 2, " + ", colors.black, colors.lightGray, {zoom = 0.5})
-    button(bx2 + 3, 2, " - ", colors.black, colors.lightGray, {zoom = 2})
-    button(bx2 + 6, 2, " C", colors.black, colors.lightGray, {follow = true})
-    if t.p then g:text(2, 3, string.format("%.0f %.0f %.0f", t.p[1], t.p[2], t.p[3]), colors.white) end
+    g:setClip()
+
+    -- compass letters at the edges (east is up: the monitor faces east)
+    local my = math.floor((CH + 1) / 2)
+    g:text(math.floor(CW / 2), 2, "E", colors.gray)
+    g:text(1, my, "N", colors.gray)
+    g:text(CW, my, "S", colors.gray)
+    g:text(math.floor(CW / 2), CH - 1, "W", colors.gray)
+    if armBase then
+        local ax, ay = math.floor(armBase[1] / 2) + 3, math.floor(armBase[2] / 3) + 1
+        if ay > 2 and ay < CH - 2 and ax < CW - 4 then g:text(ax, ay, "ARM", ARMC) end
+    end
+
+    -- top left: speed, height, facing
+    local function kv(x, y, k, v, col) g:text(x, y, k, colors.lightGray) g:text(x + #k + 1, y, v, col or colors.white) end
+    kv(2, 2, "SPD", t.speed and string.format("%4.1f b/s", t.speed) or "-")
+    kv(2, 3, "ALT", t.p and string.format("%4.0f  %+.1f", t.p[2], t.v and t.v[2] or 0) or "-")
+    kv(2, 4, "HDG", face and string.format("%03.0f %s%s", face, compassName(face), (t.pitch or 90) >= 45 and " belly" or "") or "-")
+    -- top right: fuel and power
+    local st = t.stress or {}
+    local gen = st.gen or (st.cap and st.capMax and st.capMax > 0 and st.cap / st.capMax)
+    local function pct(v) return v and string.format("%3.0f%%", v * 100) or "  ?" end
+    kv(CW - 9, 2, "FUEL", pct(t.fuelFrac), pctCol(t.fuelFrac, 0.1, 0.25))
+    kv(CW - 9, 3, "PWR ", pct(gen), pctCol(gen, 0.25, 0.5))
+    if st.over then g:text(CW - 10, 4, "OVERSTRESS", colors.red) end
+
+    -- bottom left: what it is doing, how far to go
     if W.pick then
         local y = CH - 1
         local x = 2
@@ -198,7 +391,35 @@ local function drawMap(S)
         x = button(x, y, " ORBIT ", colors.black, colors.purple, {cmd = string.format("orbit %.0f %.0f", W.pick[1], W.pick[2])})
         x = button(x, y, " HOLD HERE ", colors.black, colors.green, {cmd = "hold"})
         button(x, y, " X ", colors.white, colors.red, {unpick = true})
+    else
+        local m = (S.teleAge or 99) > 2 and "NO LINK" or (t.mode or "?")
+        g:text(2, CH - 2, m .. (t.phase and (" " .. t.phase) or ""), (S.teleAge or 99) > 2 and colors.red or (MODE_COL[t.mode] or colors.white))
+        local info
+        if t.mode == "ORBIT" and t.orbit and t.p then
+            info = string.format("orbit r %.0f round %.0f %.0f", t.orbit.r, t.orbit.c[1], t.orbit.c[3])
+        elseif R.togo > 0.5 then
+            local sp = math.max(t.speed or 0, 1)
+            info = string.format("%.0f blk to go  ~%.0f s", R.togo, R.togo / sp)
+        elseif t.mode == "HOLD" then info = "holding" end
+        if info then g:text(2, CH - 1, info, colors.white) end
     end
+
+    -- bottom right: scale bar + zoom buttons
+    local L = 1
+    for _, v in ipairs({1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000}) do if v / W.zoom <= 36 then L = v end end
+    local lab = string.format("%d blk", L)
+    local barPx = L / W.zoom
+    local bxr = (CW - 1) * 2
+    local by = (CH - 3) * 3 + 1
+    g:line(bxr - barPx, by, bxr, by, colors.lightGray)
+    g:line(bxr - barPx, by - 1, bxr - barPx, by + 1, colors.lightGray)
+    g:line(bxr, by - 1, bxr, by + 1, colors.lightGray)
+    g:text(math.floor((bxr - barPx) / 2) - #lab, CH - 2, lab, colors.lightGray)
+    local bx2 = CW - 11
+    g:text(bx2 - 5, CH - 1, W.center and "fixed" or W.auto and " auto" or "", colors.gray)
+    button(bx2, CH - 1, " + ", colors.black, colors.lightGray, {zoom = 0.5})
+    button(bx2 + 4, CH - 1, " - ", colors.black, colors.lightGray, {zoom = 2})
+    button(bx2 + 8, CH - 1, " C ", colors.black, colors.lightGray, {follow = true})
 end
 
 -- ---------------------------------------------------------------- profile
@@ -379,73 +600,113 @@ local function drawFlight(S)
 end
 
 -- ---------------------------------------------------------------- dock
+-- One head-on view: from behind the drone looking along the approach at the arm. The cross in
+-- the middle is the dock spot; the drone's dot sits where it is left/right and up/down of it and
+-- grows as it closes in. Colour = how far it is (all three axes): red far, orange, yellow, lime
+-- in position, green latched. Underneath, the distance over the last 30 s.
+local DOCK_TOL = 0.25
+local function distCol(d, latched)
+    if latched then return colors.green end
+    if not d then return colors.gray end
+    return d < DOCK_TOL and colors.lime or d < 1 and colors.yellow or d < 3 and colors.orange or colors.red
+end
+
 local function drawDock(S)
     local t = S.tele or {}
-    local h = t.home or S.home
-    if not (h and h.dock) then
+    local dock, belly = dockOf(S)
+    if not dock then
         g:text(3, 4, "No dock point (setdock on the drone while it sits on the arm).", colors.lightGray)
         return
     end
-    local d = h.dock
-    local rel = t.p and {t.p[1] - d[1], t.p[2] - d[2], t.p[3] - d[3]}
-    -- the belly axis: positive = toward the arm
-    local a = math.rad(h.belly or 0)
-    local bx, bz = math.sin(a), -math.cos(a)
-    local x0, y0, x1, y1 = mapArea()
-    local half = math.floor((x1 - x0) / 4)
-    local R = 3                                  -- blocks each way
-    local sc = (half - 4) / R
-    -- top view (left) and side view along the belly (right)
-    local c1x, c2x, cy = x0 + half, x0 + 3 * half, math.floor((y0 + y1) / 2) - 10
-    for _, c in ipairs({c1x, c2x}) do
-        g:line(c - R * sc, cy, c + R * sc, cy, colors.gray, true)
-        g:line(c, cy - R * sc, c, cy + R * sc, colors.gray, true)
-        g:ellipse(c, cy, 0.25 * sc, 0.25 * sc, colors.green)
-    end
-    g:text(math.floor(c1x / 2) - 4, 3, "TOP (N up)", colors.lightGray)
-    g:text(math.floor(c2x / 2) - 6, 3, "SIDE (arm right)", colors.lightGray)
-    local function clampR(v) return math.max(-R, math.min(R, v)) end
+    local latched = t.conn and true or false
+    -- approach frame: f = toward the arm (the belly at the dock), right = f x up, up
+    local fx, fz = compass(belly or 0)
+    local rx, rz = -fz, fx
+    local rel = t.p and {t.p[1] - dock[1], t.p[2] - dock[2], t.p[3] - dock[3]}
+    local dist, ahead, side, up
     if rel then
-        local col = t.ready and colors.lime or colors.yellow
-        local px, py = c1x + clampR(rel[1]) * sc, cy + clampR(rel[3]) * sc
-        g:ellipse(px, py, 2, 2, col)
-        if t.v then g:line(px, py, px + t.v[1] * sc, py + t.v[3] * sc, colors.white) end
-        g:line(c1x, cy, c1x + bx * 2 * sc, cy + bz * 2 * sc, colors.green)
-        local ax = rel[1] * bx + rel[3] * bz
-        local qx, qy = c2x + clampR(ax) * sc, cy - clampR(rel[2]) * sc
-        g:ellipse(qx, qy, 2, 2, col)
+        dist = math.sqrt(rel[1] ^ 2 + rel[2] ^ 2 + rel[3] ^ 2)
+        ahead = -(rel[1] * fx + rel[3] * fz)            -- still to come in (+ = short of the spot)
+        side = rel[1] * rx + rel[3] * rz                 -- + = right of it (as seen from behind)
+        up = rel[2]
     end
+    local col = distCol(dist, latched)
+
+    -- layout: view top left, numbers top right, distance graph along the bottom
+    local graphRows = math.max(6, math.floor(CH * 0.28))
+    local vTop, vBot = 2, CH - graphRows - 1                 -- rows of the view
+    local PW = CW * 2
+    local vw = math.floor(PW * 0.58)
+    local py0, py1 = (vTop - 1) * 3 + 2, vBot * 3 - 1
+    local cx, cy = math.floor(vw / 2), math.floor((py0 + py1) / 2)
+    local half = math.min(vw / 2, (py1 - py0) / 2) - 3
+    local RANGE = 3                                           -- blocks from the middle to the edge
+    local sc = half / RANGE
+    g:setClip(0, py0, vw, py1)
+    -- frame: cross hairs, 1-block ring, the tolerance ring in green
+    g:line(cx - half, cy, cx + half, cy, colors.gray, true)
+    g:line(cx, cy - half, cx, cy + half, colors.gray, true)
+    g:ellipse(cx, cy, sc, sc, colors.gray, true)
+    g:ellipse(cx, cy, 2 * sc, 2 * sc, colors.gray, true)
+    g:ellipse(cx, cy, math.max(2, DOCK_TOL * sc), math.max(2, DOCK_TOL * sc), colors.green)
+    if rel then
+        local ox, oy = side * sc, -up * sc
+        local off = math.sqrt(ox * ox + oy * oy)
+        local lim = half - 2
+        if off > lim then
+            -- off the edge: an arrow on the rim pointing the way to it
+            local ux, uy = ox / off, oy / off
+            local ex, ey = cx + ux * lim, cy + uy * lim
+            g:poly({{ex + ux * 3, ey + uy * 3}, {ex - ux * 3 - uy * 3, ey - uy * 3 + ux * 3},
+                    {ex - ux * 3 + uy * 3, ey - uy * 3 - ux * 3}}, col)
+        else
+            -- closer = bigger, like something coming at you
+            local r = math.max(2.5, math.min(half * 0.3, 2.5 + 9 / (1 + math.max(0, ahead or 0))))
+            g:disc(cx + ox, cy + oy, r, col)
+        end
+    end
+    g:setClip()
+    g:text(2, vTop, "HEAD-ON  (from behind the drone)", colors.lightGray)
+    g:text(math.floor((cx + sc) / 2) + 1, math.floor(cy / 3) + 1, "1", colors.gray)
+    g:text(math.floor((cx + 2 * sc) / 2) + 1, math.floor(cy / 3) + 1, "2", colors.gray)
+
     -- numbers
-    local y = math.floor((cy + R * sc) / 3) + 2
-    local function line(label, text, col) g:text(2, y, label, colors.lightGray) g:text(16, y, text, col or colors.white) y = y + 1 end
-    if rel then
-        local dist = math.sqrt(rel[1] ^ 2 + rel[2] ^ 2 + rel[3] ^ 2)
-        line("offset", string.format("%+.2f %+.2f %+.2f  (%.2f)", rel[1], rel[2], rel[3], dist), dist < 0.25 and colors.lime or colors.white)
-        line("drift", t.v and string.format("%.2f b/s", math.sqrt(t.v[1] ^ 2 + t.v[2] ^ 2 + t.v[3] ^ 2)) or "-")
-    end
-    line("drone", string.format("%s  ready %s  connector %s%s", t.mode or "?", t.ready and "yes" or "no",
-        t.conn and "LATCHED" or "open", t.dockArm and " (armed)" or ""), t.conn and colors.lime or colors.white)
+    local x = math.floor(vw / 2) + 3
+    local y = 3
+    local headline = latched and "LATCHED" or (dist and dist < DOCK_TOL and (t.ready and "IN POSITION" or "SETTLING"))
+        or (dist and dist < 3 and "CLOSING") or (dist and "FAR") or "NO POSITION"
+    g:text(x, y, headline, colors.black, col) y = y + 2
+    local function line(k, v, c) g:text(x, y, k, colors.lightGray) g:text(x + 12, y, v, c or colors.white) y = y + 1 end
+    line("distance", dist and string.format("%.2f blk", dist) or "-", col)
+    line("to come in", ahead and string.format("%+.2f", ahead) or "-")
+    line(side and (side >= 0 and "right" or "left") or "left/right", side and string.format("%.2f", math.abs(side)) or "-")
+    line(up and (up >= 0 and "high" or "low") or "up/down", up and string.format("%.2f", math.abs(up)) or "-")
+    line("drift", t.v and string.format("%.2f b/s", math.sqrt(t.v[1] ^ 2 + t.v[2] ^ 2 + t.v[3] ^ 2)) or "-")
+    y = y + 1
+    line("drone", (t.mode or "?") .. (t.ready and " steady" or ""), MODE_COL[t.mode])
+    line("connector", latched and "LATCHED" or (t.connOn and "on, open" or "off"), latched and colors.green or colors.white)
     local A = S.arm
-    line("arm", A.t and string.format("%s%s%s  heard %.0f s ago", A.busy and "busy" or "idle",
-        A.holding and (" holding " .. tostring(A.holding)) or "", A.powered and "" or " (power off)", os.clock() - A.t) or "not heard",
-        A.t and colors.white or colors.red)
-    line("job", S.job and (S.job.name .. ": " .. (S.job.step or "")) or "-")
-    -- distance strip, last 30 s
+    local armTxt = A.t and (os.clock() - A.t < 3 and ((A.holding and "holding" or A.busy and "moving" or "idle")
+        .. (A.powered == false and ", power off" or "")) or "LOST") or "not heard"
+    line("arm", armTxt, (A.t and os.clock() - A.t < 3) and (A.holding and colors.green or colors.white) or colors.red)
+    if S.job then line("job", (S.job.name .. ": " .. (S.job.step or "")):sub(1, CW - x - 12)) end
+
+    -- distance over the last 30 s (top of the strip = 3 blocks)
     local hist = S.dockHist
+    local sy0, sy1 = (CH - graphRows) * 3 + 2, (CH - 1) * 3 - 1
+    g:text(2, CH - graphRows, "distance, last 30 s  (top = 3 blk, green line = in position)", colors.lightGray)
+    local gx0, gx1 = 2, PW - 3
+    local ty = sy1 - (sy1 - sy0) * DOCK_TOL / 3
+    g:line(gx0, ty, gx1, ty, colors.green, true)
+    g:line(gx0, sy1, gx1, sy1, colors.gray)
     if #hist > 1 then
-        local sy0, sy1 = (y + 1) * 3, (CH - 1) * 3 - 2
-        if sy1 - sy0 > 8 then
-            local now = os.clock()
-            local lx, ly
-            for _, e in ipairs(hist) do
-                local px = x0 + (x1 - x0) * (1 - (now - e[1]) / 30)
-                local py = sy1 - (sy1 - sy0) * math.min(1, e[2] / 3)
-                if lx then g:line(lx, ly, px, py, e[2] < 0.25 and colors.lime or colors.yellow) end
-                lx, ly = px, py
-            end
-            local py = sy1 - (sy1 - sy0) * 0.25 / 3
-            g:line(x0, py, x1, py, colors.green, true)
-            g:text(2, math.floor(sy0 / 3), "dist (3 blk top, 30 s)", colors.lightGray)
+        local now = os.clock()
+        local lx, ly
+        for _, e in ipairs(hist) do
+            local px = gx0 + (gx1 - gx0) * (1 - (now - e[1]) / 30)
+            local py = sy1 - (sy1 - sy0) * math.min(1, e[2] / 3)
+            if lx then g:line(lx, ly, px, py, distCol(e[2], false)) end
+            lx, ly = px, py
         end
     end
 end
@@ -494,9 +755,9 @@ function W.touch(S, cx, cy)
         end
     end
     if W.page == "map" and cy > 1 and cy < CH then
-        local x, z = fromPx(S, (cx - 1) * 2 + 1, (cy - 1) * 3 + 1)
+        local x, z = fromPx((cx - 1) * 2 + 1, (cy - 1) * 3 + 1)
         W.pick = {x, z}
-        if W.center == nil then local mx, mz = mapCenter(S) W.center = {mx, mz} end   -- hold the view still
+        if W.center == nil then W.center = {VIEW.cx, VIEW.cz} end   -- hold the view still
     end
     return nil
 end

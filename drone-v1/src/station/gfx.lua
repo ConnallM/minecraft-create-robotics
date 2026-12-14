@@ -59,12 +59,17 @@ function M.new(w, h)
 end
 
 function M:size() return self.PW, self.PH end
-function M:clear() self.cells = {} end
+function M:clear() self.cells = {} self.clip = nil end
+
+--- Limit pixel drawing to a box (pixel coords, inclusive); nil = whole screen. Text is not clipped.
+function M:setClip(x0, y0, x1, y1) self.clip = x0 and {x0, y0, x1, y1} or nil end
 
 --- Set one subpixel. x,y are PIXEL coordinates, origin top-left.
 function M:pixel(x, y, col)
   x, y = math.floor(x), math.floor(y)
   if x < 0 or y < 0 or x >= self.PW or y >= self.PH then return end
+  local k = self.clip
+  if k and (x < k[1] or y < k[2] or x > k[3] or y > k[4]) then return end
   local key = math.floor(y / 3) * self.W + math.floor(x / 2)
   local c = self.cells[key]
   if not c then c = { v = 0, col = col } self.cells[key] = c end
@@ -101,6 +106,36 @@ function M:ellipse(cx, cy, rx, ry, col, dash)
     if (not dash) or (i % 3) < 2 then
       local a = (i / steps) * math.pi * 2
       self:pixel(cx + math.cos(a) * rx, cy + math.sin(a) * ry, col)
+    end
+  end
+end
+
+--- Filled convex/concave polygon (pixel coords {{x,y},...}), even-odd rule.
+function M:poly(pts, col)
+  local x0, y0, x1, y1 = 1e9, 1e9, -1e9, -1e9
+  for _, p in ipairs(pts) do
+    if p[1] < x0 then x0 = p[1] end if p[1] > x1 then x1 = p[1] end
+    if p[2] < y0 then y0 = p[2] end if p[2] > y1 then y1 = p[2] end
+  end
+  local n = #pts
+  for y = math.floor(y0), math.ceil(y1) do
+    for x = math.floor(x0), math.ceil(x1) do
+      local px, py, inside, j = x + 0.5, y + 0.5, false, n
+      for i = 1, n do
+        local a, b = pts[i], pts[j]
+        if (a[2] > py) ~= (b[2] > py) and px < (b[1] - a[1]) * (py - a[2]) / (b[2] - a[2]) + a[1] then inside = not inside end
+        j = i
+      end
+      if inside then self:pixel(x, y, col) end
+    end
+  end
+end
+
+--- Filled disc (r in pixels).
+function M:disc(cx, cy, r, col)
+  for y = math.floor(cy - r), math.ceil(cy + r) do
+    for x = math.floor(cx - r), math.ceil(cx + r) do
+      if (x + 0.5 - cx) ^ 2 + (y + 0.5 - cy) ^ 2 <= r * r then self:pixel(x, y, col) end
     end
   end
 end

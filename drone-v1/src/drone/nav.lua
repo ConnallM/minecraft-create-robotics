@@ -143,11 +143,14 @@ function N.command(c, s)
             N.goal = {c.x, c.y, c.z}
             N.after = cmd == "orbit" and "ORBIT" or "HOLD"
             N.orbitR = c.r
+            -- the centre is the goal itself here (no position to pick the entry point from)
+            N.orbitC = cmd == "orbit" and {c.x, c.y, c.z} or nil
             return true, "will go after launch"
         end
         N.goal = {c.x, c.y, c.z}
         N.after = cmd == "orbit" and "ORBIT" or "HOLD"
         N.orbitR = c.r
+        N.orbitC = nil
         if cmd == "orbit" and here then
             -- fly to the nearest point on the circle, then go round
             local r = c.r or N.P.orbitR

@@ -83,7 +83,7 @@ local function droneTele(T)
         dockConn = (function() local h = d.dockPt or d.home.dock return {h[1] + 1, h[2], h[3], 1, 0, 0} end)(),
         rot = d.rot, rpm = d.rot, el = {0, 0}, elm = {1, -1}, link = d.lastPing and (T - d.lastPing),
         vcmd = {d.v[1], d.v[2], d.v[3]}, amax = 6, sens = {down = 12, fwd_nose = nil}, tickMs = 30, late = 0,
-        kT = 4.5, kA = 1, fuel = 945, fuelAll = 5665, fuelItems = 0, fuelFrac = 0.187, lit = 8, engines = 11, stress = {load = 9000, cap = 16384, capMax = 22528, gen = 16384/22528, use = 9000/16384, propMax = 140}, cT = 1, cA = 1, plan = d.plan, ts = os.epoch()}, "dr_tele")
+        kT = 4.5, kA = 1, fuel = 945, fuelAll = 5665, fuelItems = 0, fuelFrac = 0.187, lit = 8, engines = 11, stress = {load = 9000, cap = 16384, capMax = 22528, gen = 16384/22528, use = 9000/16384, propMax = 140}, cT = 1, cA = 1, plan = d.plan, goal = d.goal, after = d.after, ts = os.epoch()}, "dr_tele")
 end
 
 -- ---------------------------------------------------------------- fake arm

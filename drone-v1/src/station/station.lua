@@ -806,6 +806,7 @@ local function remoteLoop()
             end
         end
         for i, line in ipairs(queue) do
+            S.script = {lines = queue, i = i}          -- the map draws the moves still to come
             ev("RCMD", "%d/%d %s", i, #queue, line)
             local ok, e = pcall(run, line)
             if not ok then
@@ -816,6 +817,7 @@ local function remoteLoop()
             end
             if i == #queue then ev("RDONE", "script finished") event("script finished") end
         end
+        S.script = nil
         queue = nextQ
         if queue then ev("RCMD", "script: %d lines", #queue) end
     end

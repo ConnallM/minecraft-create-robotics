@@ -356,6 +356,12 @@ local function telemetry(s, dbg, cmd, hs, sens)
         lit = PW.state.lit or PW.fuel.lit, engines = PW.engines,
         stress = {load = PW.state.gaugeLoad or PW.state.load, cap = PW.state.cap, capMax = PW.state.capMax,
                   gen = PW.state.genFrac, use = PW.state.useFrac, over = PW.state.over, propMax = PW.state.propMax}}
+    -- the orbit flown now, or the one waiting at the end of this GOTO (the station map draws it)
+    if N.mode == "ORBIT" and N.orbit then t.orbit = {c = N.orbit.c, r = N.orbit.r, dir = N.orbit.dir}
+    elseif N.after == "ORBIT" and N.mode ~= "HOLD" then
+        local c = N.orbitC or N.goal
+        if c then t.orbit = {c = c, r = N.orbitR or N.P.orbitR, dir = 1} end
+    end
     local dcp, dcd = N.dockConn()
     if dcp then t.dockConn = {dcp[1], dcp[2], dcp[3], dcd[1], dcd[2], dcd[3]} end   -- connector pose at the dock point
     if s then
