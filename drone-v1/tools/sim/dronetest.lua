@@ -121,7 +121,16 @@ CC.files["drone.cfg"] = textutils.serialise({
     elevons = {{motor = "rsc_3", spring = "spring_1", bearing = "bearing_1", relay = "relay_3", sign = 1},
                {motor = "rsc_4", spring = "spring_2", bearing = "bearing_2", relay = "relay_4", sign = 1}},
     connector = "connector_0", connRelay = "relay_c", sensors = {}, gyroTilt = FLAG.cfgtilt and -1 or nil,
-    wingFlight = FLAG.wing or nil, nav = FLAG.fast and {vCruise = 30} or FLAG.mid and {vCruise = 20} or nil})
+    wingFlight = FLAG.wing or nil,
+    nav = FLAG.v25 and {vCruise = 25} or FLAG.v22 and {vCruise = 22} or FLAG.vmax and {vCruise = 60} or FLAG.fast and {vCruise = 30} or FLAG.mid and {vCruise = 20} or nil,
+    ctl = (function()
+        local c = {}
+        if FLAG.twist then c.hoverTwist = {use = 0.6, wmax = 0.6} end
+        if FLAG.yawA then c.Kq = {1.5, 1.5, 2.5} c.Kw = {3, 6, 4} end
+        if FLAG.yawB then c.Kq = {1.5, 2.5, 2.5} c.Kw = {3, 8, 4} end
+        if FLAG.yawC then c.Kq = {1.5, 1.0, 2.5} c.Kw = {3, 4, 4} end
+        return next(c) and c or nil
+    end)()})
 
 -- ---------------------------------------------------------------- the station + the arm (scripted)
 local ST = 200
@@ -228,7 +237,8 @@ CC.tick = function(T)
             local E = package.loaded["est"]
             local b = (E and E.s and E.s.belly) or 0
             local cv = {math.sin(math.rad(b)), 0, -math.cos(math.rad(b))}
-            marks.out = {sim.p[1] - 90 * cv[1], 90, sim.p[3] - 90 * cv[3]}
+            local L = FLAG.long and 500 or 90
+            marks.out = {sim.p[1] - L * cv[1], 90, sim.p[3] - L * cv[3]}
             cmd(string.format("goto %.0f %.0f %.0f", marks.out[1], marks.out[2], marks.out[3])) phase = "wingout"
         end
         if phase == "wingout" and N.mode == "HOLD" and N.goal then mark("arrived out") phase = "wingturn" marks.arrT = T end
@@ -236,10 +246,15 @@ CC.tick = function(T)
             if FLAG.orbit and not marks.orbited then
                 -- an orbit in wing mode around a point 30 blocks on: turning while wing-borne
                 marks.orbited = true
-                cmd(string.format("orbit %.0f %.0f %d 90", marks.out[1], marks.out[3], FLAG.bigorbit and 90 or 24)) phase = "wingorbit" marks.orT = T
+                local r = FLAG.hugeorbit and 150 or FLAG.bigorbit and 90 or 24
+                -- edge: centre r to the side so it starts on the circle (as flown in game)
+                local cx, cz = marks.out[1], marks.out[3]
+                if FLAG.edge then local E = package.loaded["est"] local b = math.rad(E.s.track or E.s.belly)
+                    cx, cz = sim.p[1] + r * math.cos(b), sim.p[3] + r * math.sin(b) end
+                cmd(string.format("orbit %.0f %.0f %d 90", cx, cz, r)) phase = "wingorbit" marks.orT = T
             else cmd("goto 10 90 10") phase = "wingback" end
         end
-        if phase == "wingorbit" and T > marks.orT + 40 then mark("orbit done") marks.arrT = T - 3 phase = "wingturn" end
+        if phase == "wingorbit" and T > marks.orT + ((FLAG.bigorbit or FLAG.hugeorbit) and 80 or 40) then mark("orbit done") marks.arrT = T - 3 phase = "wingturn" end
         if phase == "wingback" and N.mode == "HOLD" and N.goal then mark("arrived back") marks.arrT = T - 2 phase = "arrived2" end
     elseif phase == "hold" and T > marks.holdT + 4 then cmd("goto 14 84 6") phase = "goto" end
     if phase == "goto" and N.mode == "HOLD" and N.goal then mark("arrived") phase = "arrived" marks.arrT = T end
@@ -327,5 +342,5 @@ all = check("restart refused while flying", evHas("RESTART asked by clarm 89: re
 all = check("restart while docked -> reboot", rebooted and evHas("RESTART asked by clarm 89: restarting")) and all
 all = check("never fell", stats.minY > HOME[2] - 3, string.format("min y %.1f", stats.minY)) and all
 all = check("flight log written", (function() for _, f in ipairs(files) do if f:find("flight") then return true end end end)(), table.concat(files, " ")) and all
-if not all or verbose then for _, e in ipairs(events) do if verbose or e:find("STRESS") or e:find("FUEL") or e:find("FAILSAFE") or e:find("MODE") or e:find("WING") or e:find("ERROR") then say("  " .. e) end end end
+if not all or verbose or FLAG.events then for _, e in ipairs(events) do if verbose or e:find("STRESS") or e:find("FUEL") or e:find("FAILSAFE") or e:find("MODE") or e:find("WING") or e:find("ERROR") then say("  " .. e) end end end
 say(all and "ALL PASS" or "SOME FAILED")

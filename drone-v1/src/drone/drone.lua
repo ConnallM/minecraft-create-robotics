@@ -123,6 +123,7 @@ local function boot()
         end
     end
     N.init(D.cfg, ev, MAP)
+    for k, v in pairs(D.cfg.ctl or {}) do C.P[k] = v end   -- drone.cfg ctl = {...}: controller tuning
     MAP.load()
     if not K.open() then ev("WARN", "no wireless/ender modem - no radio, no GPS") end
     G.send = function(kind, text) K.event(kind, text) end

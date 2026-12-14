@@ -33,6 +33,8 @@ C.P = {
     newton = 4,                            -- attitude solve iterations per tick
     -- body axes: x = nose (hover heading), y = dorsal (hover roll / cruise yaw), z = span (pitch)
     Kq = {1.5, 2.5, 2.5}, Kw = {3, 4, 4},  -- attitude (1/s) and rate (1/s) gains
+    yawWing = {Kq = 1.5, Kw = 6},          -- yaw (y) gains in wing flight (blended by wc): softer and
+                                           -- better damped - 2.5/4 weaved and diverged on long 22 b/s legs
     wmax = {0.8, 1.5, 1.5},                -- rad/s body rate limits
     authUse = 0.6,                         -- fraction of the torque authority the attitude loop may ask for
     hoverTwist = {use = 0.3, wmax = 0.35}, -- hover heading: share of its authority, rate limit (rad/s)
@@ -353,9 +355,11 @@ function C.update(s, ref, dt)
         local am = math.max(0.03, use * auth[i] / A.I[i][i])
         amaxAx[i] = am
         local ae = math.abs(e[i])
-        local w = math.min(wm, P.Kq[i] * ae, math.sqrt(2 * P.brake * am * ae))
+        local kq, kw = P.Kq[i], P.Kw[i]
+        if i == 2 then kq, kw = kq + (P.yawWing.Kq - kq) * wc, kw + (P.yawWing.Kw - kw) * wc end
+        local w = math.min(wm, kq * ae, math.sqrt(2 * P.brake * am * ae))
         wd[i] = V.sign(e[i]) * w
-        alpha[i] = V.clamp(P.Kw[i] * (wd[i] - s.wb[i]), -am, am)
+        alpha[i] = V.clamp(kw * (wd[i] - s.wb[i]), -am, am)
     end
     local tau = V.add(V.mv(A.I, alpha), gyroT)
 
