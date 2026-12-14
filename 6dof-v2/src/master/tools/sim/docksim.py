@@ -21,6 +21,7 @@ fs = {exists = function(p) if files[p] then return true end local f = io.open(p)
         return {readAll = function() return c end, close = function() end}
       end}
 FILES = files
+if SCEN == "drone" then files["drone.id"] = "124" end
 LOGS = {}
 DATAFILES = {}
 APPENDS = {}
@@ -166,6 +167,15 @@ TRAJS, MOVES, STREAMS, SPS = {}, 0, 0, 0
 local streaming = false
 local function n180(a) return (a + 180) % 360 - 180 end
 function SHIP(t)
+  if SCEN == "drone" then
+    -- drone-v1 parked by hand where the real one was (2026-12-13): belly connector facing the
+    -- arm (west), nose up. DRONE_AT="x,y,z" moves it.
+    local x, y, z = -259.4733, 70.5007, 1808.0906
+    if DRONE_AT then local a, b, c = tostring(DRONE_AT):match("([-%d.]+),([-%d.]+),([-%d.]+)") x, y, z = tonumber(a), tonumber(b), tonumber(c) end
+    return {id = 124, name = "drone", conns = {{key = "belly", x = x, y = y, z = z, dx = -0.9979, dy = 0.0328, dz = -0.0552,
+      ux = 0.05, uy = 0.998, uz = 0.03}}, x = x, y = y, z = z, dx = -0.9979, dy = 0.0328, dz = -0.0552, ux = 0.05, uy = 0.998, uz = 0.03,
+      yaw = 39.97, pitch = 86.86, roll = 0, hull = {mass = 130, cx = x + 1.5, cy = y, cz = z}}
+  end
   if SCEN == "cross" then
     -- nose north, connectors facing west (left) and east (right); starts far north-east,
     -- crosses to the west of the arm: then only the east-facing one faces the arm
@@ -227,16 +237,26 @@ function BROADCAST(m, p)
     SPS = SPS + 1
     if lastSp and T - lastSp > SPGAP then SPGAP = T - lastSp end
     lastSp = T
-    for j = 1, 6 do ang[j] = n180(m.q[j]) end
-    if SPS % 2 == 0 then for j = 1, 6 do deliver({joint = j, a = n180(m.q[j] + 0.05 * math.sin(SPS + j)), err = 0.05, t = os.epoch("utc")}, "cl6_sang") end end
+    if JLAG then
+      -- the real joints trail their setpoints (first order, time constant JLAG s)
+      local k = 1 - math.exp(-0.1 / JLAG)
+      ACT = ACT or {m.q[1], m.q[2], m.q[3], m.q[4], m.q[5], m.q[6]}
+      for j = 1, 6 do ACT[j] = ACT[j] + (m.q[j] - ACT[j]) * k ang[j] = n180(ACT[j]) end
+      if SPS % 2 == 0 then for j = 1, 6 do deliver({joint = j, a = n180(ACT[j]), err = m.q[j] - ACT[j], t = os.epoch("utc")}, "cl6_sang") end end
+    else
+      for j = 1, 6 do ang[j] = n180(m.q[j]) end
+      if SPS % 2 == 0 then for j = 1, 6 do deliver({joint = j, a = n180(m.q[j] + 0.05 * math.sin(SPS + j)), err = 0.05, t = os.epoch("utc")}, "cl6_sang") end end
+    end
   elseif p == "cl6_traj" then
     TRAJS[#TRAJS+1] = {joint = m.joint, n = #m.q}
     ang[m.joint] = n180(m.q[#m.q])
+    if ACT then ACT[m.joint] = m.q[#m.q] end
     deliver({joint = m.joint, angle = ang[m.joint], target = m.q[#m.q], miss = 0, why = "ok", max_err = 0.1, rms = 0.05, track_miss = 0}, "cl6_tdone")
   elseif p == "cl6_stop" then streaming = false
   elseif p == "cl6_arm" then
     MOVES = MOVES + 1
     ang[m.joint] = n180(m.angle)
+    if ACT then ACT[m.joint] = m.angle end
     deliver({joint = m.joint, angle = ang[m.joint], target = m.angle, miss = 0, why = "ok"}, "cl6_done")
   end
 end

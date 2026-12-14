@@ -109,9 +109,10 @@ function M.init(ctx)
         local j1, j2 = ik.toWorld(kin.model.joints[1].pivot), ik.toWorld(kin.model.joints[2].pivot)
         SHOULDER = {j1[1], j2[2], j1[3]}
     end)
-    ctow.init({kin = kin, ik = ik, cdemo = ctx.cdemo, yield = ctx.cdemo and ctx.cdemo.yield, ui = ctx.ui,
+    M.ctowCtx = {kin = kin, ik = ik, cdemo = ctx.cdemo, yield = ctx.cdemo and ctx.cdemo.yield, ui = ctx.ui,
         say = ctx.say, warn = ctx.warn, err = ctx.err, runTraj = ctx.runTraj, isPowered = ctx.isPowered,
-        sync = ctx.sync, angles = ctx.angles, move = ctx.move})
+        sync = ctx.sync, angles = ctx.angles, move = ctx.move}
+    ctow.init(M.ctowCtx)
 end
 
 -- ---------- geometry ----------
@@ -229,6 +230,60 @@ local function dockPose(tr, gap, prev)
     end)
 end
 M.dockPose = dockPose
+
+-- ---------- a pose the arm can glide straight in from ----------
+-- The same connector pose is reached by several joint configurations (J1 one way or the
+-- other, elbow up or down, wrist flipped). From some of them the straight line in runs
+-- through a singularity - J4 lining up with J1, so a hair of travel needs a big swing -
+-- and the glide can't be planned; chasing it instead bowed the tool 0.3-0.7 blocks off
+-- line and every glide aborted (drone, 2026-12-13). glideBranch finds a configuration,
+-- nearest to qRef, whose whole straight glide plans. Returns qStage, qFinal or nil, why.
+local GSHAPES = {
+    {40, 60, 0, 60}, {-40, -60, 0, -60}, {60, 40, 0, 90}, {-60, -40, 0, -90},
+    {20, 90, 0, 70}, {-20, -90, 0, -70}, {80, -40, 0, 120}, {-80, 40, 0, -120},
+    {-40, -110, -65, 50}, {40, 110, 65, -50}, {-50, -110, 90, 60}, {50, 110, -90, -60},
+}
+local IDENT = function() return {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}} end
+-- the straight glide q0 -> qF's tip, orientation held: its last pose (the final dock pose
+-- on q0's own configuration - qF itself may have been solved on another) or nil
+local function straightOK(q0, qF)
+    local t0, tF = ik.tipWorld(q0), ik.tipWorld(qF)
+    local poses = ctow.rotPath(q0, sub(tF, t0), t0, IDENT, nil)
+    return poses and poses[#poses]
+end
+M.straightOK = straightOK
+function M.glideBranch(tr, gap, back, qRef)
+    local q0, short = dockPose(tr, gap + back, qRef)
+    if not q0 then return nil, short or "out of reach" end
+    if short then return nil, string.format("out of reach (%.1f short)", short) end
+    local qF = dockPose(tr, gap, q0)
+    local qE = qF and straightOK(q0, qF)
+    if qE then return q0, qE end
+    -- the other configurations at the stage point, nearest to qRef first
+    local tipS, dirS = ik.tool(q0)
+    local cands = {}
+    local function distinct(q, o) local d = 0 for j = 1, 5 do d = math.max(d, math.abs(sd(o[j], q[j]))) end return d > 3 end
+    for h = 0, 7 do
+        for _, s5 in ipairs(GSHAPES) do
+            local q, pe, de = ik.solveFrom({h * 45 - 180, s5[1], s5[2], s5[3], s5[4], q0[6]}, tipS, dirS, 60)
+            if pe < ik.POS_TOL * 3 and de < ik.DIR_TOL * 3 and distinct(q, q0) and not kin.poseProblem(q) then
+                local new = true
+                for _, o in ipairs(cands) do if not distinct(q, o) then new = false break end end
+                if new then cands[#cands + 1] = q end
+            end
+        end
+    end
+    table.sort(cands, function(a, b) return ik.jointDist(qRef, a) < ik.jointDist(qRef, b) end)
+    for _, c in ipairs(cands) do
+        local qa, sh = dockPose(tr, gap + back, c)            -- the roll set as for any dock pose
+        if qa and not sh and not distinct(qa, c) then          -- still this configuration (J1-J5; dockPose sets the roll)
+            local qf = dockPose(tr, gap, qa)
+            local qe = qf and straightOK(qa, qf)
+            if qe then return qa, qe end
+        end
+    end
+    return nil, "no configuration glides straight in"
+end
 
 -- A beacon's connectors: the airship lists several (conns), the cube sends one.
 local function connsOf(m)
@@ -491,6 +546,22 @@ function M.dock(target, gap, opts)
     -- a slow pose search never stalls the arm (it keeps heading for the last
     -- target meanwhile).
     local G = {mode = "stage", g = M.STAGE, aborts = 0}
+    -- Choose a configuration that can glide straight in before the first move, so the
+    -- arm never has to swing from one to another right next to the ship (it can't see
+    -- the ship's hull). A pre-planned one (dockplan ... pre) for this target is used as is.
+    do
+        local pre = M.prePlan
+        M.prePlan = nil
+        if pre and pre.id == beaconId and os.clock() - pre.t < 600 then
+            G.branch = pre.q
+            C.LOG("DOCK using the pre-planned stage pose")
+        elseif not multi then
+            task("Dock: choosing a pose that glides straight in...")
+            local qb, bwhy = withConnector(function() return M.glideBranch(lastTr, gap, M.STAGE, qs) end)
+            if qb then G.branch = qb C.LOG("DOCK stage pose %.0f %.0f %.0f %.0f %.0f %.0f", qb[1], qb[2], qb[3], qb[4], qb[5], qb[6])
+            else C.LOG("DOCK no straight-glide pose yet: %s", tostring(bwhy)) end
+        end
+    end
     local function streamer()
         local lastStep = os.clock()
         while true do
@@ -537,7 +608,7 @@ function M.dock(target, gap, opts)
 
     -- stage -> glide state; returns the extra gap to aim for and whether to re-solve now
     local function glideUpdate(ax, lat, ang, speed, dist)
-        if dist > standoff + M.STAGE + 3 and G.mode ~= "stage" then G.mode = "stage" end      -- far off again
+        if dist > standoff + M.STAGE + 3 and G.mode ~= "stage" then G.mode, G.branch = "stage", nil end      -- far off again
         if G.mode == "stage" then
             if (lat > M.GLIDE_LAT or ang > M.GLIDE_ANG) and os.clock() - (G.fix or 0) > 0.5 then
                 G.fix = os.clock()                  -- not lined up at the stage: re-solve the stage pose
@@ -547,6 +618,7 @@ function M.dock(target, gap, opts)
             if math.abs(ax - M.STAGE) < 0.2 and lat < M.GLIDE_LAT and ang < M.GLIDE_ANG and speed < M.GLIDE_SPEED then
                 local v = M.GLIDE_V * (G.aborts >= M.GLIDE_SLOW_AFTER and 0.5 or 1)
                 G.mode, G.g, G.S = "glide", ax, {lastTr.x, lastTr.y, lastTr.z}
+                G.branch = nil                      -- on the chosen configuration now
                 if speed < M.GLIDE_PLAN_SPEED then
                     -- Plan the whole glide as one straight line and time it, so all the joints
                     -- move in step. (Chasing a new target every tick, each joint at its own
@@ -557,13 +629,36 @@ function M.dock(target, gap, opts)
                     local traj
                     if qF then
                         local t0, tF = ik.tipWorld(q0), ik.tipWorld(qF)
-                        local poses, tips = ctow.rotPath(q0, V.sub(tF, t0), t0, function() return {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}} end, nil)
+                        local poses, tips, ps = ctow.rotPath(q0, V.sub(tF, t0), t0, function() return {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}} end, nil)
+                        G.whyNoPath = not poses and string.format("straight line blocked %.0f%% in: %s", (tonumber(ps) or 0) * 100, tostring(tips)) or nil
                         if poses then
-                            poses[#poses + 1], tips[#tips + 1] = qF, tF      -- the last hair: exact final alignment
+                            -- the last hair: exact final alignment (only if qF is on this configuration)
+                            if ik.jointDist(poses[#poses], qF) < 5 then poses[#poses + 1], tips[#tips + 1] = qF, tF end
                             local vmax = M.GLIDE_VMAX * (G.aborts >= M.GLIDE_SLOW_AFTER and 0.5 or 1)
                             traj = ctow.timeProfile(poses, tips, function(d, tot)
                                 return M.GLIDE_VMIN + (vmax - M.GLIDE_VMIN) * math.min(1, math.max(0, (tot - d) / M.GLIDE_SLOW))
                             end, 1.5)
+                            if not traj then G.whyNoPath = "no timing within the joint speed limits" end
+                        end
+                    end
+                    if not traj then
+                        dw.note(string.format("glide plan failed: %s", not qF and "no final dock pose"
+                            or (G.whyNoPath or "no straight-line path")))
+                        -- another configuration may glide straight in: re-pose to it (a planned
+                        -- move) and glide from there. At most once per 3 aborted glides.
+                        if (G.branchAt or -99) <= G.aborts - 3 then
+                            G.branchAt = G.aborts
+                            status("Can't glide straight in from this pose - looking for one that can")
+                            local qa, bwhy = M.glideBranch(lastTr, gap - creep, M.STAGE, qs)
+                            if qa and ik.jointDist(qa, qs) > 5 then
+                                G.branch, G.mode = qa, "stage"
+                                dw.note(string.format("re-posing for a straight glide: %.0f %.0f %.0f %.0f %.0f %.0f",
+                                    qa[1], qa[2], qa[3], qa[4], qa[5], qa[6]))
+                                C.LOG("DOCK repose for a straight glide")
+                                status("Re-posing so the glide in is straight")
+                                return M.STAGE, true
+                            end
+                            dw.note("no other configuration glides straight in (" .. tostring(bwhy) .. ") - following instead")
                         end
                     end
                     if traj then
@@ -771,7 +866,26 @@ function M.dock(target, gap, opts)
     -- beacon updates, joints' actual angles, latch reports, joint faults
     -- (split out of the loop below: CC's Lua allows a function only 60 upvalues)
     local lastV2 = -100
-    local function onMessage(m, p)
+    -- Solves yield to let the computer breathe. The usual yield waits for its own event
+    -- with a filter, which throws away everything else that arrives meanwhile - while
+    -- docking that was most beacon updates and the joints' actual angles (2/s instead of
+    -- 20/s during a glide, and a stale mix of joint angles that looked like drift). In
+    -- the dock loop, messages are handled as they come and other events kept for later.
+    local EVQ = {q = {}, co = nil, fault = false, base = ik.yield}
+    local onMessage
+    local function dockYield()
+        if coroutine.running() ~= EVQ.co then if EVQ.base then return EVQ.base() end return end
+        os.queueEvent("cdock_yield")
+        while true do
+            local ev = table.pack(os.pullEventRaw())
+            if ev[1] == "cdock_yield" then return end
+            if ev[1] == "terminate" then error("Terminated", 0) end
+            if ev[1] == "rednet_message" then
+                if onMessage(ev[3], ev[4]) == "fault" then EVQ.fault = true end
+            else EVQ.q[#EVQ.q + 1] = ev end
+        end
+    end
+    onMessage = function(m, p)
         -- The cube (65) sends its V1 message (ik6_track: raw GPS, old connector offset)
         -- AND the V2 one (cl6_track: true centre) every update. Taking both made its
         -- position jump 1-2 blocks 20x a second (a "speed" of ~22 blocks/s for a cube
@@ -847,9 +961,13 @@ function M.dock(target, gap, opts)
 
     local lastTick = os.clock()
     local function controller()
+    EVQ.co = coroutine.running()
     while true do
         if M.towFinished then why = M.towFinished break end
-        local e, a, b, c = os.pullEvent()
+        if EVQ.fault then why = "fault" break end
+        local e, a, b, c
+        if #EVQ.q > 0 then local ev = table.remove(EVQ.q, 1) e, a, b, c = ev[1], ev[2], ev[3], ev[4]
+        else e, a, b, c = os.pullEvent() end
         if e == "key" and a == keys.q then why = "stopped" break
         elseif e == "key" and a == keys.space then
             streaming = false
@@ -939,7 +1057,8 @@ function M.dock(target, gap, opts)
                         local gEff = gap + off
                         trNew = false
                         local q, sh
-                        local from = V.copy(qs)                     -- the stream keeps moving qs meanwhile
+                        local from = V.copy(G.branch or qs)         -- the stream keeps moving qs meanwhile
+                                                                    -- (G.branch: a configuration chosen to glide straight)
                         -- moving ship: aim where it will be when the arm gets there (a shorter
                         -- lead close in, and only for real drift - never in the final latch)
                         local lead = 0
@@ -1043,7 +1162,12 @@ function M.dock(target, gap, opts)
     end
 
     M.towFinished = nil
+    local saved = {ik.yield, kin.yield, M.ctowCtx and M.ctowCtx.yield}
+    ik.yield, kin.yield = dockYield, dockYield
+    if M.ctowCtx then M.ctowCtx.yield = dockYield end
     local okRun, errRun = pcall(parallel.waitForAny, controller, streamer)
+    ik.yield, kin.yield = saved[1], saved[2]
+    if M.ctowCtx then M.ctowCtx.yield = saved[3] end
     if not okRun then
         why = "error"
         C.err("Docking error: " .. tostring(errRun))
