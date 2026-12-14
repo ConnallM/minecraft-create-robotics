@@ -162,7 +162,14 @@ CC.tick = function(T)
         stats.maxWc = math.max(stats.maxWc, wcNow)
         -- wing-borne: the sails lift toward the dorsal (+y) only, so it must face up
         if wcNow > 0.3 then
-            stats.minDorsalUp = math.min(stats.minDorsalUp, V.qrot(sim.q, {0, 1, 0})[2])
+            -- only once tilted over (nose.up < 0.9): near vertical the dorsal is horizontal and a
+            -- braking lean reads ~-0.25 with the sails carrying almost nothing
+            local du = V.qrot(sim.q, {0, 1, 0})[2]
+            if du < stats.minDorsalUp and V.qrot(sim.q, {1, 0, 0})[2] < 0.9 then
+                stats.minDorsalUp = du
+                stats.minDorsalAt = string.format("t %.1f wc %.2f vh %.1f vy %+.1f nose.up %+.2f phase %s", T, wcNow,
+                    math.sqrt(sim.v[1] ^ 2 + sim.v[3] ^ 2), sim.v[2], V.qrot(sim.q, {1, 0, 0})[2], tostring(phase))
+            end
             stats.wingSecs = stats.wingSecs + 0.05
             if phase == "wingout" or phase == "wingback" then stats.wingMinY = math.min(stats.wingMinY, sim.p[2]) end
             stats.minNoseUp = math.min(stats.minNoseUp, V.qrot(sim.q, {1, 0, 0})[2])
@@ -326,7 +333,7 @@ all = check("wing: out and back", marks["arrived out"] ~= nil and marks["arrived
 all = check("wing: fully wing-borne (wc 1)", stats.maxWc > 0.95, string.format("wc max %.2f, %.0f s over 0.3, top speed %.1f b/s",
     stats.maxWc, stats.wingSecs, stats.maxVh)) and all
 all = check("wing: never upside down (dorsal not down) wing-borne", stats.minDorsalUp > -0.2,
-    string.format("min dorsal.up %.2f", stats.minDorsalUp)) and all
+    string.format("min dorsal.up %.2f%s", stats.minDorsalUp, stats.minDorsalAt and (" at " .. stats.minDorsalAt) or "")) and all
 else
 all = check("goto arrived", marks.arrived ~= nil) and all
 all = check("orbit flown", marks.orbiting ~= nil) and all
