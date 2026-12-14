@@ -76,6 +76,55 @@ def mass_of(name):
 def add(a, b): return tuple(x + y for x, y in zip(a, b))
 def sub(a, b): return tuple(x - y for x, y in zip(a, b))
 
+def normalise(blocks):
+    """Turn the schematic about +y so the gyro props face +x (the model frame's nose):
+    a drone saved facing another way gets the same model. Positions, facings, axes and
+    direction-named properties (cable sides) all turn with it."""
+    g = [p for p, (n, _) in blocks.items() if "gyroscopic_propeller_bearing" in n]
+    if not g: return blocks
+    f = DIRS[blocks[g[0]][1].get("facing", "east")]
+    turns = {(1, 0, 0): lambda v: v, (-1, 0, 0): lambda v: (-v[0], v[1], -v[2]),
+             (0, 0, 1): lambda v: (v[2], v[1], -v[0]), (0, 0, -1): lambda v: (-v[2], v[1], v[0])}
+    if f not in turns or f == (1, 0, 0): return blocks
+    R = turns[f]
+    name = {v: k for k, v in DIRS.items()}
+    def turnProps(pr):
+        out = {}
+        for k, v in pr.items():
+            if k in DIRS: k = name[R(DIRS[k])]                          # cable sides etc.
+            if k in ("facing", "horizontal_facing") and v in DIRS: v = name[R(DIRS[v])]
+            elif k == "axis" and v in ("x", "z") and f[2] != 0: v = "z" if v == "x" else "x"
+            elif k == "modem" and v.split("_")[0] in DIRS:
+                parts = v.split("_"); parts[0] = name[R(DIRS[parts[0]])]; v = "_".join(parts)
+            out[k] = v
+        return out
+    print(f"schematic saved with the props facing {name[f]} - turned so they face east (+x)")
+    return {R(p): (n, turnProps(pr)) for p, (n, pr) in blocks.items()}
+
+def hull_boxes(cells):
+    """The solid shape as a few boxes (merged runs), for the arm's collision checks."""
+    runs = {}
+    for (x, y, z) in sorted(cells):
+        key = (x, y)
+        if key in runs and runs[key][-1][1] == z - 1: runs[key][-1][1] = z
+        else: runs.setdefault(key, []).append([z, z])
+    boxes = [[x, y, a, x, y, b] for (x, y), rs in runs.items() for a, b in rs]
+    merged = True
+    while merged:                                   # grow along x, then y, while the faces match
+        merged = False
+        boxes.sort()
+        for i in range(len(boxes)):
+            for j in range(len(boxes)):
+                A, B = boxes[i], boxes[j]
+                if i == j or A is None or B is None: continue
+                for ax in (0, 1):
+                    o = [k for k in (0, 1, 2) if k != ax]
+                    if all(A[k] == B[k] and A[k + 3] == B[k + 3] for k in o) and B[ax] == A[ax + 3] + 1:
+                        A[ax + 3] = B[ax + 3]; boxes[j] = None; merged = True; break
+            boxes = [b for b in boxes if b is not None]
+            if merged: break
+    return boxes
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if len(args) < 2:
@@ -87,6 +136,7 @@ def main():
         p = pal[b["state"]]
         if p["Name"] == "minecraft:air": continue
         blocks[tuple(b["pos"])] = (p["Name"], p.get("Properties", {}))
+    blocks = normalise(blocks)
     def of(kind): return sorted(p for p, (n, _) in blocks.items() if kind in n)
 
     comp = of("computer_advanced") or of("computer_normal") or of("computer")
@@ -324,6 +374,9 @@ def main():
     out.append("  connector = " + (f"{{pos = {lv(rel(conns[0]))}, dir = {lv(DIRS[blocks[conns[0]][1].get('facing', 'down')])}}}" if conns else "nil") + ",")
     out.append(f"  engines = {len(engines)},   -- portable engines (power.lua: stress capacity, fuel burn)")
     out.append(f"  gyroFacing = {lv(props[0]['axis']) if props else '{1, 0, 0}'},   -- as built: used to detect a rotated paste")
+    hb = hull_boxes({rel(p) for p in blocks})
+    out.append(f"  -- solid shape as boxes (block centres lo..hi, inclusive) for the arm's collision checks: {len(hb)}")
+    out.append("  hull = {" + ", ".join("{" + ", ".join(f"{v:g}" for v in b) + "}" for b in hb) + "},")
     out.append("  warnings = {" + ", ".join(repr(w) for w in W) + "},")
     out.append("}")
     with open(args[1], "w", encoding="utf-8", newline="\n") as f: f.write("\n".join(out) + "\n")

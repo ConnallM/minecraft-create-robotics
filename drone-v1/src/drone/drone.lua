@@ -407,7 +407,9 @@ local function controlTick()
     -- 5. beacon every tick, telemetry 5 Hz, obstacles 1 Hz
     if s then
         local cp, cd = connectorWorld(s)
-        K.track(s, cp, cd, s.x, A.mass)
+        -- the shape for the arm's collision checks: origin every tick, the boxes twice a second
+        local shape = {o = E.worldOf({0, 0, 0}), boxes = (D.tick % 10 == 0) and D.model.hull or nil}
+        K.track(s, cp, cd, s.x, A.mass, shape)
     end
     if D.tick % 4 == 0 then telemetry(s, dbg, cmd, hs, sens) end
     if os.clock() - D.obsT > 1 then D.obsT = os.clock() K.obs(MAP.takeFresh()) end

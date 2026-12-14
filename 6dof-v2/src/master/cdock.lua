@@ -367,6 +367,83 @@ function M.calibrate(name)
     return M.current
 end
 
+-- After clarm restarts (Ctrl+T, `clarm` - NOT a reboot of this computer, which reboots the
+-- EE and lets go) it no longer knows it holds the drone. `held drone`: if the drone's own
+-- telemetry says its connector is latched, take it as held (kept) again.
+function M.adopt(target)
+    if M.holding or M.kept then return true, "already holding" end
+    local id = M.TARGETS[target or "drone"] or tonumber(target)
+    if not id then return false, "don't know '" .. tostring(target) .. "'" end
+    local deadline = os.clock() + 3
+    while os.clock() < deadline do
+        local from, m = rednet.receive("dr_tele", deadline - os.clock())
+        if type(m) == "table" and (m.id == id or from == id) then
+            if not m.conn then return false, "the drone says its connector isn't latched" end
+            M.kept = {id = id, t = os.clock()}
+            C.LOG("DOCK adopt id=%d conn=%s", id, tostring(m.conn))
+            return true, "holding the drone again (its connector: " .. tostring(m.conn) .. ")"
+        end
+    end
+    return false, "no telemetry from the drone"
+end
+
+-- Turn the held ship (dock ... keep) so its nose (the ux/uy/uz its beacon sends) points
+-- straight up, pivoting about the connectors. Returns ok, message.
+function M.orient()
+    local held = M.holding or M.kept
+    if not held then return false, "not holding anything (dock ... keep first)" end
+    if not C.isPowered() then return false, "no master power" end
+    -- a fresh beacon message from the held ship, with its shape
+    local msg
+    local deadline = os.clock() + 2
+    while os.clock() < deadline do
+        local _, m = rednet.receive(C.P .. "track", deadline - os.clock())
+        if type(m) == "table" and m.id == held.id then
+            msg = m
+            ctow.noteShape(m)
+            if not (m.hull and m.hull.o) or ctow.shapes[m.id] then break end
+        end
+    end
+    if not msg then return false, "no beacon from the held ship" end
+    local n = {msg.ux, msg.uy, msg.uz}
+    if not (n[1] and n[2] and n[3]) then return false, "the ship doesn't say which way its nose points" end
+    local tilt = math.deg(math.acos(math.max(-1, math.min(1, n[2] / math.max(1e-9, len(n))))))
+    C.sync(1)
+    local q0 = {}
+    for j = 1, 6 do
+        if not C.angles[j] then return false, "joint " .. j .. " angle unknown" end
+        q0[j] = C.angles[j]
+    end
+    if tilt < 1 then return true, string.format("already pointing up (%.1f deg off)", tilt) end
+    local pivot = connCentre(q0)
+    local box, bwhy = ctow.hullBox(msg, q0)
+    local pruned = 0
+    if box and box.parts then box, pruned = ctow.pruneBox(q0, box) end
+    if box and ctow.hullProblem(q0, box) then box, bwhy = nil, "its shape already overlaps the arm" end
+    if box then
+        C.say(string.format("Checking the ship's shape (%s) against the arm, the ground and obstacles%s.",
+            box.parts and string.format("%d boxes", #box.parts) or "size estimate",
+            pruned > 0 and string.format("; %d next to the connector left out", pruned) or ""))
+    else
+        C.warn("Not checking the ship's own shape (" .. tostring(bwhy) .. ").")
+    end
+    C.LOG("ORIENT start tilt=%.1f n=%.3f,%.3f,%.3f box=%s pruned=%d", tilt, n[1], n[2], n[3], box and (box.parts and #box.parts or 1) or 0, pruned)
+    local ok, why = ctow.orient({q0 = q0, pivot = pivot, n = n, box = box, profile = M.current, axis = SHOULDER,
+        note = function(t) C.LOG("ORIENT %s", t) end})
+    if not ok then C.err("Can't turn the ship upright: " .. tostring(why)) C.LOG("ORIENT fail %s", tostring(why)) return false, why end
+    -- how did it end up?
+    local after
+    deadline = os.clock() + 2
+    while os.clock() < deadline do
+        local _, m = rednet.receive(C.P .. "track", deadline - os.clock())
+        if type(m) == "table" and m.id == held.id then after = m break end
+    end
+    local t2 = after and after.uy and math.deg(math.acos(math.max(-1, math.min(1, after.uy / math.max(1e-9, len({after.ux, after.uy, after.uz})))))) or nil
+    C.LOG("ORIENT done tilt_after=%s", t2 and string.format("%.1f", t2) or "?")
+    if t2 then C.good(string.format("Ship turned: nose %.1f deg from straight up (was %.0f).", t2, tilt)) end
+    return true, t2 and string.format("nose %.1f deg from vertical", t2) or "turned"
+end
+
 -- ---------- streaming ----------
 local streaming = false
 local function streamOn()
@@ -824,6 +901,7 @@ function M.dock(target, gap, opts)
         end
         local box, bwhy
         if not opts.nohull then box, bwhy = ctow.hullBox(lastMsg, q0) end
+        if box and box.parts then ctow.pruneBox(q0, box) end
         if box and ctow.hullProblem(q0, box) then
             bwhy = "its size estimate already overlaps the arm"
             box = nil
@@ -871,6 +949,12 @@ function M.dock(target, gap, opts)
                 elseif cmd == "stop" then
                     rednet.send(a, {seq = b.seq, ok = true, msg = "stopping (kept attached)"}, C.P .. "status")
                     e, a = "key", keys.q
+                elseif cmd == "orient" then
+                    -- turn the held ship so its nose points straight up (the drone before a launch)
+                    rednet.send(a, {seq = b.seq, ok = true, msg = "turning"}, C.P .. "status")
+                    local ok, why = M.orient()
+                    rednet.send(a, {seq = b.seq, done = true, ok = ok and true or false, msg = tostring(why)}, C.P .. "status")
+                    status(string.format("DOCKED - holding the %s until 'release' (q leaves it attached) | docks %d", nameOf(beaconId), docks))
                 elseif cmd == "dyncal" then
                     -- measure the arm's dynamics with the held ship now (and save them under its name)
                     local nm = b.line:match("^%s*%S+%s+(.-)%s*$")
@@ -1002,6 +1086,7 @@ function M.dock(target, gap, opts)
                 vel = vel and {vel[1] * 0.6 + v[1] * 0.4, vel[2] * 0.6 + v[2] * 0.4, vel[3] * 0.6 + v[3] * 0.4} or v
             end
             prevPos = {x = c0.x, y = c0.y, z = c0.z, t = now}
+            ctow.noteShape(m)
             msgCount = msgCount + 1
             lastMsg, trNew, lastHeard = m, true, os.clock()
             lastTr = c0

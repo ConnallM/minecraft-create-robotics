@@ -14,7 +14,7 @@ fs = {exists = function(p) if files[p] then return true end local f = io.open(p)
       getSize = function() return 0 end, delete = function(p) files[p] = nil end, move = function() end, makeDir = function() end,
       list = function() return {} end, getFreeSpace = function() return 900000 end, combine = function(a, b) return a .. "/" .. b end,
       open = function(p, m)
-        if m == "a" then return {writeLine = function(l) if p:find("^data/") then APPENDS[#APPENDS+1] = p .. ": " .. l elseif l:find("DOCK") or l:find("ERR") or l:find("CAL") or l:find("REST") or l:find("FERRY") then LOGS[#LOGS+1] = l end end, flush = function() end, close = function() end} end
+        if m == "a" then return {writeLine = function(l) if p:find("^data/") then APPENDS[#APPENDS+1] = p .. ": " .. l elseif l:find("DOCK") or l:find("ERR") or l:find("CAL") or l:find("REST") or l:find("FERRY") or l:find("ORIENT") then LOGS[#LOGS+1] = l end end, flush = function() end, close = function() end} end
         if m == "w" then local buf = {} DATAFILES[p] = buf return {write = function(s) buf[#buf+1] = s end, writeLine = function(s) buf[#buf+1] = s .. "\n" end, flush = function() end, close = function() files[p] = table.concat(buf) end} end
         if files[p] then local c = files[p] return {readAll = function() return c end, close = function() end} end
         local f = io.open(p, "r") if not f then return nil end local c = f:read("*a") f:close()
@@ -166,15 +166,61 @@ local ang = {0, 0, 0, 0, 0, 0}
 TRAJS, MOVES, STREAMS, SPS = {}, 0, 0, 0
 local streaming = false
 local function n180(a) return (a + 180) % 360 - 180 end
+-- the drone's pose: belly connector at c facing d, nose u; once latched it moves rigidly
+-- with the arm's tool (HELD = the tool's transform at the latch)
+local realDofile = dofile
+dofile = function(p) local r = realDofile(p) if p == "armkin.lua" then SIMKIN = r elseif p == "ik.lua" then SIMIK = r end return r end
+local function v3add(a, b) return {a[1] + b[1], a[2] + b[2], a[3] + b[3]} end
+local function v3sub(a, b) return {a[1] - b[1], a[2] - b[2], a[3] - b[3]} end
+local function v3mul(a, s) return {a[1] * s, a[2] * s, a[3] * s} end
+local function v3dot(a, b) return a[1] * b[1] + a[2] * b[2] + a[3] * b[3] end
+local function v3cross(a, b) return {a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1]} end
+local function v3unit(a) return v3mul(a, 1 / math.sqrt(v3dot(a, a))) end
+local function mvec(R, v) return {R[1][1] * v[1] + R[1][2] * v[2] + R[1][3] * v[3], R[2][1] * v[1] + R[2][2] * v[2] + R[2][3] * v[3], R[3][1] * v[1] + R[3][2] * v[2] + R[3][3] * v[3]} end
+local function mtvec(R, v) return {R[1][1] * v[1] + R[2][1] * v[2] + R[3][1] * v[3], R[1][2] * v[1] + R[2][2] * v[2] + R[3][2] * v[3], R[1][3] * v[1] + R[2][3] * v[2] + R[3][3] * v[3]} end
+local function matQuat(X, Y, Z)       -- columns X Y Z -> {w, x, y, z}
+  local m00, m11, m22 = X[1], Y[2], Z[3]
+  local tr = m00 + m11 + m22
+  if tr > 0 then local S = math.sqrt(tr + 1) * 2 return {0.25 * S, (Y[3] - Z[2]) / S, (Z[1] - X[3]) / S, (X[2] - Y[1]) / S}
+  elseif m00 > m11 and m00 > m22 then local S = math.sqrt(1 + m00 - m11 - m22) * 2 return {(Y[3] - Z[2]) / S, 0.25 * S, (Y[1] + X[2]) / S, (Z[1] + X[3]) / S}
+  elseif m11 > m22 then local S = math.sqrt(1 + m11 - m00 - m22) * 2 return {(Z[1] - X[3]) / S, (Y[1] + X[2]) / S, 0.25 * S, (Z[2] + Y[3]) / S}
+  else local S = math.sqrt(1 + m22 - m00 - m11) * 2 return {(X[2] - Y[1]) / S, (Z[1] + X[3]) / S, (Z[2] + Y[3]) / S, 0.25 * S} end
+end
+DRONE_MODEL = nil
+function DRONE_POSE()
+  local c = {-259.4733, 70.5007, 1808.0906}
+  if DRONE_AT then local a, b, cc = tostring(DRONE_AT):match("([-%d.]+),([-%d.]+),([-%d.]+)") c = {tonumber(a), tonumber(b), tonumber(cc)} end
+  local d = v3unit({-0.9979, 0.0328, -0.0552})
+  local u = {0.05, 0.998, 0.03}
+  u = v3unit(v3sub(u, v3mul(d, v3dot(u, d))))
+  if DRONE_TILT then                   -- rolled about the connector axis: nose off vertical
+    local a = math.rad(tonumber(DRONE_TILT))
+    u = v3add(v3mul(u, math.cos(a)), v3mul(v3cross(d, u), math.sin(a)))
+  end
+  if HELD and SIMKIN then
+    local T6 = SIMKIN.transforms(ang)[6]
+    local function moveP(p) return SIMIK.toWorld(v3add(mvec(T6.R, mtvec(HELD.R, v3sub(SIMIK.toSchem(p), HELD.t))), T6.t)) end
+    local function moveD(v) return mvec(T6.R, mtvec(HELD.R, v)) end
+    c, d, u = moveP(c), moveD(d), moveD(u)
+  end
+  return c, d, u
+end
 function SHIP(t)
   if SCEN == "drone" then
     -- drone-v1 parked by hand where the real one was (2026-12-13): belly connector facing the
-    -- arm (west), nose up. DRONE_AT="x,y,z" moves it.
-    local x, y, z = -259.4733, 70.5007, 1808.0906
-    if DRONE_AT then local a, b, c = tostring(DRONE_AT):match("([-%d.]+),([-%d.]+),([-%d.]+)") x, y, z = tonumber(a), tonumber(b), tonumber(c) end
-    return {id = 124, name = "drone", conns = {{key = "belly", x = x, y = y, z = z, dx = -0.9979, dy = 0.0328, dz = -0.0552,
-      ux = 0.05, uy = 0.998, uz = 0.03}}, x = x, y = y, z = z, dx = -0.9979, dy = 0.0328, dz = -0.0552, ux = 0.05, uy = 0.998, uz = 0.03,
-      yaw = 39.97, pitch = 86.86, roll = 0, hull = {mass = 130, cx = x + 1.5, cy = y, cz = z}}
+    -- arm (west), nose up. DRONE_AT="x,y,z" moves it, DRONE_TILT=deg rolls it about the connector.
+    local c, d, u = DRONE_POSE()
+    local x, y, z = c[1], c[2], c[3]
+    local X, Y = u, v3mul(d, -1)
+    local Z = v3cross(X, Y)
+    local q = matQuat(X, Y, Z)
+    if not DRONE_MODEL then DRONE_MODEL = realDofile("../../../drone-v1/src/drone/model.lua") end
+    local o = v3sub(c, v3add(v3add(v3mul(X, -2), v3mul(Y, -1)), v3mul(Z, 0)))   -- connector at model (-2,-1,0)
+    return {id = 124, name = "drone", conns = {{key = "belly", x = x, y = y, z = z, dx = d[1], dy = d[2], dz = d[3],
+      ux = u[1], uy = u[2], uz = u[3]}}, x = x, y = y, z = z, dx = d[1], dy = d[2], dz = d[3], ux = u[1], uy = u[2], uz = u[3],
+      qw = q[1], qx = q[2], qy = q[3], qz = q[4],
+      yaw = 39.97, pitch = math.deg(math.asin(math.max(-1, math.min(1, u[2])))), roll = 0,
+      hull = {mass = 130, cx = x + 1.5, cy = y, cz = z, o = o, boxes = DRONE_MODEL.hull}}
   end
   if SCEN == "cross" then
     -- nose north, connectors facing west (left) and east (right); starts far north-east,
@@ -262,6 +308,8 @@ function BROADCAST(m, p)
 end
 local nextB, quitSent = 0, false
 function TICK()
+  if REPORT_AT and T >= REPORT_AT and SIMKIN then local T6 = SIMKIN.transforms(ang)[6] HELD = {R = T6.R, t = T6.t} end
+  if ORIENT_AT and T >= ORIENT_AT then ORIENT_AT = nil LOGS[#LOGS+1] = string.format("SIM t=%.1f station: orient", T) deliver({line = "orient", seq = 8}, "cl6_cmd") end
   if REPORT_AT and T >= REPORT_AT then REPORT_AT = nil deliver({joint = 0, docked = true, name = "Test Ship", side = "arm"}, "cl6_docked") end
   if T >= nextB then
     nextB = T + 0.1

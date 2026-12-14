@@ -39,6 +39,7 @@ local S = {
 }
 local cfg = {}
 local TRAIL_MAX = 1500
+local LAUNCH_PITCH = 85      -- deg: nose at least this far up before the props spin (else the arm turns it)
 local modem
 
 -- ---------------------------------------------------------------- terminal
@@ -326,7 +327,31 @@ function JOBS.launch()
     if mode() ~= "DOCKED" then fail("drone is " .. tostring(mode()) .. ", not DOCKED (dock first)") end
     if not S.tele.conn then fail("drone's connector isn't latched to anything") end
     if not (S.arm.t and os.clock() - S.arm.t < 3) then fail("arm master not heard (is clarm running?)") end
+    if not armHolding() and S.tele.conn then
+        -- latched, but clarm restarted since and forgot: tell it
+        step("arm: still holding?")
+        local seq = toArm("held drone")
+        pcall(waitFor, "arm", 8, function() return armHolding() or (S.acks[seq] and S.acks[seq].done) end)
+    end
     if not armHolding() then fail("the arm isn't holding the drone (dock first)") end
+    -- docked any way round: the arm turns it nose-up before the props spin
+    local pitch = S.tele.pitch or 0
+    if pitch < LAUNCH_PITCH then
+        step(string.format("turning nose-up (%.0f deg off vertical)", 90 - pitch))
+        local seq = toArm("orient")
+        local r = waitFor("arm turning the drone", 120, function() local a = S.acks[seq] return a and a.done and a end,
+            function()
+                local a = S.acks[seq]
+                if a and a.ok == false then return "arm: " .. tostring(a.msg) end
+                if not armHolding() then return "the arm isn't holding the drone any more" end
+                if mode() ~= "DOCKED" then return "drone is " .. tostring(mode()) end
+                return lostDrone()
+            end)
+        if r.ok == false or tostring(r.msg):match("^fail") then fail("the arm can't turn the drone nose-up: " .. tostring(r.msg):gsub("^fail ", "")) end
+        waitFor("drone nose-up", 5, function() return (S.tele.pitch or 0) >= LAUNCH_PITCH end)
+        ev("JOB", "launch: drone nose-up (%.1f deg off vertical)", 90 - (S.tele.pitch or 0))
+        event(string.format("drone nose-up (%.1f deg off vertical)", 90 - (S.tele.pitch or 0)))
+    end
     step("spin up")
     ack(toDrone("launch"), 5, "launch")
     local ok, err = pcall(waitFor, "props at speed", 25,

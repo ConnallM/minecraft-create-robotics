@@ -162,6 +162,9 @@ function N.command(c, s)
         N.launchP0 = here and V.copy(here)
         N.rotPrev, N.rotSteadyT, N.ready = nil, nil, false
         N.abortMsg = nil
+        if s and s.pitch and s.pitch < 80 then
+            return false, string.format("nose %.0f deg off vertical - the arm turns it up first (station launch does: arm orient)", 90 - s.pitch)
+        end
         setMode("PRELAUNCH", "command")
         return true, "spinning up"
     end

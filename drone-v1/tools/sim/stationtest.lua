@@ -13,7 +13,7 @@ local mon = CC.addMonitor(100, 52)
 local DRONE, ARM, ST = 130, 89, 200
 -- ---------------------------------------------------------------- fake drone
 local d = {mode = "PARKED", p = {10, 70, 10}, v = {0, 0, 0}, conn = false, ready = false, t0 = 0,
-    home = {dock = {10, 70, 10}, belly = 90}, plan = 0, rot = {0, 0}}
+    home = {dock = {10, 70, 10}, belly = 90}, plan = 0, rot = {0, 0}, pitch = 60}     -- docked 30 deg off vertical
 local function setMode(m) d.mode, d.t0, d.ready = m, CC.T, false CC.deliver(DRONE, {kind = "MODE", text = m}, "dr_event") end
 local function goal(g, after)
     d.goal, d.after = g, after
@@ -73,7 +73,7 @@ local function droneTele(T)
     nextTele = T + 0.2
     local sp = math.sqrt(d.v[1] ^ 2 + d.v[2] ^ 2 + d.v[3] ^ 2)
     CC.deliver(DRONE, {id = DRONE, mode = d.mode, status = "fake", ready = d.ready, p = {d.p[1], d.p[2], d.p[3]},
-        v = {d.v[1], d.v[2], d.v[3]}, speed = sp, pitch = 85, heading = 0, belly = 90, conn = d.conn, connRelay = true, home = d.home,
+        v = {d.v[1], d.v[2], d.v[3]}, speed = sp, pitch = d.pitch, heading = 0, belly = 90, conn = d.conn, connRelay = true, home = d.home,
         connP = {d.p[1] + 1, d.p[2], d.p[3]},
         dockConn = (function() local h = d.dockPt or d.home.dock return {h[1] + 1, h[2], h[3], 1, 0, 0} end)(),
         rot = d.rot, rpm = d.rot, el = {0, 0}, elm = {1, -1}, link = d.lastPing and (T - d.lastPing),
@@ -94,6 +94,11 @@ local function armCmd(m, from)
             reply({done = true, ok = true, msg = "done"})
         else reply({ok = true, msg = "running"}) d.conn = false reply({done = true, ok = true, msg = "done"}) end
     elseif c == "stop" then reply({ok = true, msg = "stopping"}) arm.busy = false arm.job = nil
+    elseif c == "orient" then
+        -- the arm turns the held drone nose-up (2 s); handled in its hold loop, busy or not
+        reply({ok = true, msg = "turning"})
+        arm.orientSeq, arm.orientT = m.seq, CC.T
+        arm.orients = (arm.orients or 0) + 1
     elseif arm.busy then reply({ok = false, msg = "busy"})
     elseif c == "dockplan" then
         -- the first plan moves the spot up a block; a re-plan (avoid) moves it once more
@@ -115,6 +120,11 @@ local function armCmd(m, from)
 end
 local nextBeat = 0
 local function armTick(T)
+    if arm.orientSeq and T - arm.orientT > 2 then
+        d.pitch = 89.7
+        CC.deliver(ARM, {seq = arm.orientSeq, done = true, ok = true, msg = "nose 0.3 deg from vertical"}, "cl6_status")
+        arm.orientSeq = nil
+    end
     if T >= 40 and not arm.failArmed then arm.failArmed, arm.failNext = true, true end   -- recover's first try fails
     if arm.job == "dock" and arm.failThis and T - arm.jt > 6 then
         -- this try never latches: the arm gives up
@@ -191,6 +201,9 @@ local checks = {
     {"dock by hand done", has("JOB dock done: docked")},
     {"header PARKED > not yet > DOCKED", false},
     {"launch done", has("JOB launch done")},
+    {"launch turned it nose-up before spinning", (function()
+        local a, b = log:find("arm #%d+: orient"), log:find("drone #%d+: launch")
+        return a and b and a < b and has("drone nose%-up") end)()},
     {"arm released during launch", has("arm #%d+: release")},
     {"goto sent", has("drone #%d+: goto 60 80 %-40")},
     {"recover done", has("JOB recover done")},

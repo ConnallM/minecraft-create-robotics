@@ -58,7 +58,9 @@ end
 K.send = send
 
 -- the beacon message: s = est state, conn = {pos world, dir world}, hull = {mass, com world}
-function K.track(s, connPos, connDir, nose, mass)
+-- shape = {o = model origin (world), boxes = model.hull or nil}: the arm checks the held
+-- ship against itself and the ground with it (boxes in the model frame, turned by q)
+function K.track(s, connPos, connDir, nose, mass, shape)
     if not (s and connPos) then return end
     local yaw = (math.deg(math.atan2(s.x[1], -s.x[3])) + 360) % 360
     local m = {id = K.ID, name = "drone", ts = os.epoch("utc"),
@@ -67,7 +69,8 @@ function K.track(s, connPos, connDir, nose, mass)
         yaw = yaw, pitch = s.pitch, roll = 0,
         qw = s.q[1], qx = s.q[2], qy = s.q[3], qz = s.q[4],
         vx = s.v[1], vy = s.v[2], vz = s.v[3],
-        hull = {mass = mass, cx = s.p[1], cy = s.p[2], cz = s.p[3]}}
+        hull = {mass = mass, cx = s.p[1], cy = s.p[2], cz = s.p[3],
+                o = shape and shape.o, boxes = shape and shape.boxes}}
     for k, v in pairs(m.conns[1]) do if k ~= "key" then m[k] = v end end   -- single-connector fields too
     send(m, K.P .. "track")
 end

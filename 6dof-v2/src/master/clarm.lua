@@ -781,6 +781,8 @@ local HELP_ALL = {
     {"dock cube|ship|drone [gap] [nocal|cal] [keep] [tow X Y Z]", W_},
     {"dockplan X Y Z DX DY DZ [pre] [avoid]", W_},
     {"dyncal <name>  measure + save dynamics with the held ship", W_},
+    {"orient  turn the held ship nose-up (before a launch)", W_},
+    {"held drone  still latched after a clarm restart", W_},
     {" keep: hold on until release (station: cl6_cmd)", W_},
     {" tow: [free] [speed S] [nohull]  free=may tilt", W_},
     {"space bar = emergency stop during a move", colors.lightGray},
@@ -1084,6 +1086,16 @@ local function runCommand(line, fromRemote)
             -- the drone spins down once latched: don't shake it with the dynamics calibration
             if (w[2] or ""):lower() == "drone" and not o.cal then o.nocal = true end
             cdock.dock(w[2], gap, o)
+        elseif cmd == "held" then
+            -- held drone: after a clarm restart, take the still-latched drone as held again
+            local ok, why = cdock.adopt(w[2])
+            cdock.result = (ok and "" or "fail ") .. tostring(why)
+            if ok then good(why) else err("held: " .. tostring(why)) end
+        elseif cmd == "orient" then
+            -- orient: turn the held ship (dock ... keep, then q / stop) so its nose points straight up
+            local ok, why = cdock.orient()
+            cdock.result = (ok and "" or "fail ") .. tostring(why)
+            if not ok then err("orient: " .. tostring(why)) end
         elseif cmd == "dyncal" then
             -- dyncal <name>: measure the arm's dynamics with the held ship (after q left it attached)
             local nm = line:match("^%s*%S+%s+(.-)%s*$")

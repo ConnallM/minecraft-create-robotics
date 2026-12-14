@@ -88,8 +88,63 @@ end
 
 -- Box with the ship's mass and inertia, in the frame of the arm's last body at
 -- pose q0 (so it moves with the tool). msg = the beacon's last message.
+-- Ships that send their own shape (hull.o = their model origin in the world, hull.boxes =
+-- {x0,y0,z0, x1,y1,z1} block-centre boxes in their frame, turned by the message's q): one
+-- part per box, and a sample point in every block (ground / obstacle checks). The boxes come
+-- only every few messages, so the last ones per ship are kept.
+M.shapes = {}
+function M.noteShape(msg)
+    local h = type(msg) == "table" and msg.hull
+    if type(h) == "table" and type(h.boxes) == "table" and msg.id then M.shapes[msg.id] = h.boxes end
+end
+local function shapeBox(msg, h, boxes, q0)
+    local q = {x = msg.qx or 0, y = msg.qy or 0, z = msg.qz or 0, w = msg.qw or 1}
+    local T6 = kin.transforms(q0)[6]
+    local function toTool(pw) return mtv(T6.R, sub(ik.toSchem(pw), T6.t)) end
+    local axW = {qrot(q, {1, 0, 0}), qrot(q, {0, 1, 0}), qrot(q, {0, 0, 1})}
+    local axT = {mtv(T6.R, axW[1]), mtv(T6.R, axW[2]), mtv(T6.R, axW[3])}
+    local box = {parts = {}, pts = {}, mass = h.mass or 0}
+    local lo, hi = {1e9, 1e9, 1e9}, {-1e9, -1e9, -1e9}
+    local o = {h.o[1], h.o[2], h.o[3]}
+    for _, b in ipairs(boxes) do
+        local cM = {(b[1] + b[4]) / 2, (b[2] + b[5]) / 2, (b[3] + b[6]) / 2}
+        local cW = add(o, qrot(q, cM))
+        box.parts[#box.parts + 1] = {L = {b[4] - b[1] + 1, b[5] - b[2] + 1, b[6] - b[3] + 1}, axes = axT, c = toTool(cW)}
+        for x = b[1], b[4] do for y = b[2], b[5] do for z = b[3], b[6] do
+            local pW = add(o, qrot(q, {x, y, z}))
+            box.pts[#box.pts + 1] = toTool(pW)
+            for k = 1, 3 do lo[k], hi[k] = math.min(lo[k], pW[k] - 0.5), math.max(hi[k], pW[k] + 0.5) end
+        end end end
+    end
+    box.L = {hi[1] - lo[1], hi[2] - lo[2], hi[3] - lo[3]}
+    box.world = {lo = lo, hi = hi, c = {(lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (lo[3] + hi[3]) / 2}}
+    return box
+end
+-- drop the parts the arm already touches where it holds the ship (the blocks round the
+-- connectors), and the sample points already in the ground or an obstacle (the ground
+-- model is a little off there): what's left is still checked
+local ptProblem
+function M.pruneBox(q0, box)
+    if not (box and box.parts) then return box, 0 end
+    local keep, n = {}, 0
+    for _, pt in ipairs(box.parts) do
+        if M.hullProblem(q0, {parts = {pt}, pts = {}}) then n = n + 1 else keep[#keep + 1] = pt end
+    end
+    box.parts = keep
+    local T6 = kin.transforms(q0)[6]
+    local pts = {}
+    for _, p0 in ipairs(box.pts) do
+        if ptProblem(T6.R, T6.t, p0) then n = n + 1 else pts[#pts + 1] = p0 end
+    end
+    box.pts = pts
+    return box, n
+end
+
 function M.hullBox(msg, q0)
     local h = msg and msg.hull
+    M.noteShape(msg)
+    local boxes = type(h) == "table" and h.o and (h.boxes or M.shapes[msg.id])
+    if boxes then return shapeBox(msg, h, boxes, q0) end
     if type(h) ~= "table" or type(h.I) ~= "table" or not h.mass or h.mass <= 0 then return nil, "no mass data from the ship" end
     local I = {{h.I[1], h.I[2], h.I[3]}, {h.I[4], h.I[5], h.I[6]}, {h.I[7], h.I[8], h.I[9]}}
     local lam, V = eigen3(I)
@@ -144,31 +199,38 @@ function M.hullProblem(q, box)
     if not box then return nil end
     local T = kin.transforms(q)
     local R6, t6 = T[6].R, T[6].t
-    local c = add(mv(R6, box.c), t6)
-    local ax = {}
-    for k = 1, 3 do ax[k] = mv(R6, box.axes[k]) end
-    -- the arm (bodies 0-5) must stay out of the box
-    for _, b in ipairs(kin.model.blocks) do
-        local body = b[4]
-        if body < 6 then
-            local p = {b[1], b[2], b[3]}
-            if body > 0 then p = add(mv(T[body].R, p), T[body].t) end
-            local d = sub(p, c)
-            local inside = true
-            for k = 1, 3 do
-                if math.abs(dot(d, ax[k])) > box.L[k] / 2 + M.HULL_MARGIN + 0.5 * (b[5] or 1) then inside = false break end
+    -- the arm (bodies 0-5) must stay out of the box (every part of it)
+    for _, part in ipairs(box.parts or {box}) do
+        local c = add(mv(R6, part.c), t6)
+        local ax = {}
+        for k = 1, 3 do ax[k] = mv(R6, part.axes[k]) end
+        for _, b in ipairs(kin.model.blocks) do
+            local body = b[4]
+            if body < 6 then
+                local p = {b[1], b[2], b[3]}
+                if body > 0 then p = add(mv(T[body].R, p), T[body].t) end
+                local d = sub(p, c)
+                local inside = true
+                for k = 1, 3 do
+                    if math.abs(dot(d, ax[k])) > part.L[k] / 2 + M.HULL_MARGIN + 0.5 * (b[5] or 1) then inside = false break end
+                end
+                if inside then return string.format("the arm (J%d) would hit the ship", body) end
             end
-            if inside then return string.format("the arm (J%d) would hit the ship", body) end
         end
     end
     -- the ship must stay out of the ground and the obstacles
-    local obs = kin.obstacles or {}
     for _, p0 in ipairs(box.pts) do
-        local p = add(mv(R6, p0), t6)
-        if kin.FLOOR_Y and p[2] < kin.FLOOR_Y - 0.5 then return "the ship would hit the ground" end   -- FLOOR_Y is a block centre
-        local key = math.floor(p[1]) .. "," .. math.floor(p[2]) .. "," .. math.floor(p[3])
-        if obs[key] then return "the ship would hit " .. tostring(obs[key]) end
+        local why = ptProblem(R6, t6, p0)
+        if why then return why end
     end
+    return nil
+end
+ptProblem = function(R6, t6, p0)
+    local p = add(mv(R6, p0), t6)
+    if kin.FLOOR_Y and p[2] < kin.FLOOR_Y - 0.5 then return "the ship would hit the ground" end   -- FLOOR_Y is a block centre
+    local key = math.floor(p[1]) .. "," .. math.floor(p[2]) .. "," .. math.floor(p[3])
+    local obs = kin.obstacles or {}
+    if obs[key] then return "the ship would hit " .. tostring(obs[key]) end
     return nil
 end
 
@@ -213,7 +275,7 @@ end
 
 -- General carried path: the point `pivot` (e.g. the ship's connector) follows
 -- posFn(s) while the whole tool+ship turns by Rfn(s).
-function M.genPath(q0, pivot, posFn, Rfn, box, up0, tiltMax)
+function M.genPath(q0, pivot, posFn, Rfn, box, up0, tiltMax, minSteps)
     local tip0S, dir0 = ik.tool(q0)
     local tip0 = ik.toWorld(tip0S)
     local ref0 = ik.faceWorld(q0, REF_BODY)
@@ -226,7 +288,7 @@ function M.genPath(q0, pivot, posFn, Rfn, box, up0, tiltMax)
         local p = tipAt(k / 24)
         L, last = L + len(sub(p, last)), p
     end
-    local n = math.max(2, math.ceil(L / M.STEP))
+    local n = math.max(2, minSteps or 2, math.ceil(L / M.STEP))
     local poses, tips = {q0}, {tip0}
     local prev, worstTilt = q0, up0 and tiltOf(up0) or 0
     for i = 1, n do
@@ -572,6 +634,66 @@ function M.tow(a)
     local ok = run(qs)
     a.note("tow " .. (ok and "done" or "STOPPED"))
     return ok, qs[#qs]
+end
+
+-- ---------- orient: turn the held ship so its `n` (e.g. its nose) points straight up ----------
+M.ORIENT_DEGS = 10    -- deg/s the ship turns at (a wing 14 blocks out moves ~2.5 blocks/s)
+M.ORIENT_SHIFTS = {{0, 0, 0}, {0, 1, 0}, {0, 2, 0}, {0, 3, 0}, {"in", 1.5}, {"out", 1.5}, {"in", 1.5, 1.5}, {"out", 1.5, 1.5}, {0, -1, 0}}
+-- a = {q0, pivot (connector, world), n (world), box, profile, axis (J1's), note(text)}
+-- returns ok, why, qEnd
+function M.orient(a)
+    local n = mul(a.n, 1 / math.max(1e-9, len(a.n)))
+    local ang = math.acos(math.max(-1, math.min(1, n[2])))
+    if math.deg(ang) < 1 then return true, "already pointing up", a.q0 end
+    local k = {n[2] * 0 - n[3] * 1, n[3] * 0 - n[1] * 0, n[1] * 1 - n[2] * 0}     -- n x up
+    if len(k) < 1e-6 then k = {1, 0, 0} else k = mul(k, 1 / len(k)) end
+    local inward = {(a.axis or a.pivot)[1] - a.pivot[1], 0, (a.axis or a.pivot)[3] - a.pivot[3]}
+    if len(inward) < 1e-6 then inward = {1, 0, 0} else inward = mul(inward, 1 / len(inward)) end
+    local steps = math.ceil(math.deg(ang) / 3)
+    local tip0S, dir0 = ik.tool(a.q0)
+    local tip0 = ik.toWorld(tip0S)
+    local best, far, tries = nil, -1, 0
+    for _, yaw in ipairs({0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180}) do
+        local y = math.rad(yaw)
+        local Rfn = function(s) return mm(axisRot(UPW, y * s), axisRot(k, ang * s)) end
+        local R1 = Rfn(1)
+        for _, sh in ipairs(M.ORIENT_SHIFTS) do
+            local d = sh
+            if sh[1] == "in" or sh[1] == "out" then d = add(mul(inward, sh[1] == "in" and sh[2] or -sh[2]), {0, sh[3] or 0, 0}) end
+            tries = tries + 1
+            C.ui.task(string.format("Orient: planning (%d) turn %+d, shift %.1f %.1f %.1f", tries, yaw, d[1], d[2], d[3]))
+            -- cheap pre-check: can the arm hold it there at all?
+            local tipE = add(mv(R1, sub(tip0, a.pivot)), add(a.pivot, d))
+            local qe = ik.solve(tipE, mv(R1, dir0), {ref = a.q0})
+            if qe and not kin.poseProblem(qe) and not M.hullProblem(qe, a.box) then
+                local poses, tips, where = M.genPath(a.q0, a.pivot, function(s) return add(a.pivot, mul(d, s)) end, Rfn, a.box, nil, nil, steps)
+                if poses then best = {poses = poses, yaw = yaw, d = d} break end
+                if (where or 0) > far then far, best = where or 0, {why = tips, yaw = yaw} end
+            end
+            yield()
+        end
+        if best and best.poses then break end
+    end
+    if not (best and best.poses) then
+        local why = best and string.format("%s %.0f%% of the way round (best try: turned %+d deg)", tostring(best.why), far * 100, best.yaw)
+            or "the arm can't hold the ship pointing up anywhere near here"
+        a.note("orient refused: " .. why)
+        return false, why
+    end
+    -- time it by the turn, not the tip (which hardly moves): ORIENT_DEGS, joints under TOW_JMAX
+    local N = #best.poses
+    local deg = math.deg(ang)
+    local pseudo = {}
+    for i = 1, N do pseudo[i] = {deg * (i - 1) / (N - 1), 0, 0} end
+    local qs, Vused, dur = M.timePath(best.poses, pseudo, M.ORIENT_DEGS, M.rampFor(a.profile))
+    if not qs then return false, "can't time the turn" end
+    C.say(string.format("Turning the ship %.0f deg to point up%s%s, %.0fs...", deg,
+        best.yaw ~= 0 and string.format(", spun %+d deg", best.yaw) or "",
+        len(best.d) > 0.01 and string.format(", connector moved %.1f %.1f %.1f", best.d[1], best.d[2], best.d[3]) or "", dur))
+    a.note(string.format("orient deg=%.1f yaw=%d shift=%.1f,%.1f,%.1f poses=%d dur=%.1f", deg, best.yaw, best.d[1], best.d[2], best.d[3], N, dur))
+    C.ui.task(string.format("Turning the ship: %.0fs", dur))
+    local ok = run(qs)
+    return ok, ok and "done" or "stopped", qs[#qs]
 end
 
 -- Back straight out along the connector's axis (orientation fixed), then home.
