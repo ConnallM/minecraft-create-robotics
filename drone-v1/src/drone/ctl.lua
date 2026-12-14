@@ -294,7 +294,9 @@ function C.update(s, ref, dt)
     -- rpm: the model's sails pushed back far less than the real ones, so it never asked for more.
     if aPrev and s.aRaw and dt and dt > 0 and wc > 0.3 and (C.dbg.attErr or 0) < P.Iatt then
         local f = math.min(1, dt / P.dTau)
-        for k = 1, 3 do dist[k] = dist[k] + ((s.aRaw[k] - aPrev[k]) - dist[k]) * f end
+        local inn = V.sub(s.aRaw, aPrev)
+        if V.len(inn) > 2 * P.dMax then f = 0 end   -- a velocity glitch, not physics: ignore it
+        for k = 1, 3 do dist[k] = dist[k] + (inn[k] - dist[k]) * f end
         dist = V.clampLen(dist, P.dMax)
     else
         dist = V.scale(dist, 0.97)

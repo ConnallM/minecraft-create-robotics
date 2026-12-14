@@ -16,6 +16,7 @@ E.comModel = nil                     -- centre of mass, model frame, relative to
 E.anchorN = 0
 E.g = 11
 E.p0 = 1.2
+E.TICK = 0.05                        -- s: one game tick
 E.pressureAt = nil                   -- function(y) -> pressure, from a table read at boot
 
 local prev = nil
@@ -43,8 +44,20 @@ function E.update(pose, t)
     if not pos then return E.s end
     local q = V.qmul(qp, E.Rb)
     local s = {t = t, p = pos, q = q, qp = qp}
-    if prev and t > prev.t + 1e-6 then
-        local dt = t - prev.t
+    -- the pose advances in whole game ticks but os.clock is real time: a server hitch stamps one
+    -- tick 110 ms and the next two 33 ms (read as 6.8 then 27 b/s at 13.5 - this crashed a flight).
+    -- So count ticks: from the clock, and when moving, from how far it went at the last speed.
+    local moved = prev and V.len(V.sub(pos, prev.p)) or 0
+    local fresh = prev and t > prev.t + 1e-6
+    if fresh and moved == 0 and prev.v and V.len(prev.v) > 2 then fresh = false end   -- same tick read twice
+    if fresh then
+        local n = math.max(1, math.floor((t - prev.t) / E.TICK + 0.5))
+        local sp = prev.v and V.len(prev.v) or 0
+        if sp > 2 then
+            local k = math.floor(moved / (sp * E.TICK) + 0.5)
+            if k >= 1 and k <= 6 then n = k end
+        end
+        local dt = n * E.TICK
         s.dt = dt
         s.v = V.scale(V.sub(pos, prev.p), 1 / dt)
         local dq = V.qmul(q, V.qconj(prev.q))
