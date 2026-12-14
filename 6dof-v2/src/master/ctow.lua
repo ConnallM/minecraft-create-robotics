@@ -755,7 +755,11 @@ function M.launchQ(a, spot, climb)
     local tip = add(cW, mul(d, ik.TIP))
     local q = ik.solve(tip, d, {ref = a.q0})
     if not q then return nil, "out of reach" end
-    q[6] = ik.rollFaceTo(q, a.face, u, a.q0[6])
+    -- J6 roll: turn whichever of (connector, nose) lies across the tool axis to where it
+    -- belongs (a connector on the tool axis itself - the "top" side - doesn't turn with J6)
+    local rb, rw = a.face, u
+    if math.abs(dot(a.noseB, ik.TOOL_D)) < math.abs(dot(a.face, ik.TOOL_D)) then rb, rw = a.noseB, UPW end
+    q[6] = ik.rollFaceTo(q, rb, rw, a.q0[6])
     q = unwrapNear(q, a.q0)
     -- did it get there?
     local T6 = kin.transforms(q)[6]
