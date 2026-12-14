@@ -4,11 +4,13 @@
 --   python -I runlua.py stationtest.lua [show]     (show = print every monitor page)
 --   python -I runlua.py stationtest.lua remote     the same flight from a remote.cmd script,
 --                                                  then a second script that must stop at a refusal
+--   python -I runlua.py stationtest.lua restart    restart: refused while flying, then typed and from the arm
 local say = print
 local CC = dofile(SIMDIR .. "ccstub.lua")
 package.path = SIMDIR .. "../../../6dof-v2/src/master/?.lua;" .. package.path
 local show = arg and arg[1] == "show"
 local remote = arg and arg[1] == "remote"
+local restart = arg and arg[1] == "restart"
 
 CC.addModem()
 local mon = CC.addMonitor(100, 52)
@@ -221,16 +223,53 @@ if remote then
     end
 end
 
+-- restart: typed while the drone flies (refused), typed while parked (broadcast + re-run),
+-- then the re-run station gets dr_restart from the arm (too soon: ignored; later: restarts)
+local shellRuns = {}
+shell = {run = function(p) shellRuns[#shellRuns + 1] = p return true end,
+    getRunningProgram = function() return "station.lua" end}
+if restart then
+    CC.lines = {{1, "help"}, {3, "restart"}, {6, "restart"}}
+    local t2 = CC.tick
+    CC.tick = function(T)
+        t2(T)
+        if T >= 2 and T < 4 and d.mode ~= "HOLD" then setMode("HOLD") end
+        if T >= 4 and d.mode == "HOLD" then setMode("PARKED") end
+    end
+end
+
 local undef = {}
 setmetatable(_G, {__index = function(_, k) undef[k] = true end})
 local ok, err = CC.run(function() dofile(SRCDIR .. "../station/station.lua") end, 170)
 setmetatable(_G, nil)
 say("run:", ok, err)
+local radio1 = table.concat(sent, "\n")
+if restart then
+    -- the station runs again (as shell.run would): an arm dr_restart 3 s in is ignored, at 13 s obeyed
+    CC.T, CC.queue, CC.timers = 0, {}, {}
+    CC.lines = {}
+    local t3 = CC.tick
+    CC.tick = function(T)
+        t3(T)
+        if T >= 3 and T < 3.1 then CC.deliver(ARM, {from = ARM, by = "clarm"}, "dr_restart") end
+        if T >= 13 and T < 13.1 then CC.deliver(ARM, {from = ARM, by = "clarm"}, "dr_restart") end
+    end
+    local o2, e2 = CC.run(function() dofile(SRCDIR .. "../station/station.lua") end, 40)
+    say("rerun:", o2, e2)
+end
 
 -- ---------------------------------------------------------------- results
 local log = CC.files["station.log"] or ""
 local function has(pat) return log:find(pat) ~= nil end
-local checks = remote and {
+local function count(pat) return select(2, log:gsub(pat, "")) end
+local checks = restart and {
+    {"refused while flying", has("RESTART refused %(typed%): the drone is flying %(HOLD%)")},
+    {"typed restart broadcast once", select(2, radio1:gsub("dr_restart", "")) == 1},
+    {"station re-ran itself", #shellRuns >= 1 and shellRuns[1] == "station.lua"},
+    {"dr_restart right after start ignored", count("RESTART clarm") == 1},
+    {"dr_restart from the arm restarts it", has("RESTART clarm 89") and #shellRuns == 2},
+    {"no echo of the arm's restart", select(2, table.concat(sent, "\n"):gsub("dr_restart", "")) == 1},
+} or remote and {
     {"script read", has("RCMD script: 6 lines")},
     {"dock done (remote)", has("JOB dock done")},
     {"launch done (remote)", has("JOB launch done")},
@@ -271,7 +310,7 @@ for i, c in ipairs(checks) do
     elseif c[1]:find("avoid") then c[2] = c[2] and arm.planLines ~= nil and #arm.planLines >= 2 and arm.planLines[2]:find("avoid") ~= nil end
 end
 local function hm(i) return ((heads[i] or ""):gsub("_", " ")):match("^ drone %S+ (%S+)") or "" end
-if not remote then checks[3][2] = hm(1) == "PARKED" and hm(2) ~= "DOCKED" and hm(3) == "DOCKED"
+if not remote and not restart then checks[3][2] = hm(1) == "PARKED" and hm(2) ~= "DOCKED" and hm(3) == "DOCKED"
 if not checks[3][2] then for i = 1, 3 do say("header " .. i .. ": " .. tostring(heads[i])) end end end
 for k, v in pairs(CC.files) do
     if k:match("_tele%.csv$") then checkNamed("telemetry csv", select(2, v:gsub("\n", "")) > 50) end

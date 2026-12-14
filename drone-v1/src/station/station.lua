@@ -231,8 +231,37 @@ local function onTele(m, from)
     end
 end
 
+-- restart all three (clarm 89, the drone, this station) to pick up new code: whichever gets
+-- `restart` broadcasts dr_restart once and restarts itself; the others restart without passing
+-- it on. Each one checks its own safety (the drone never while flying, the arm never mid-move).
+local START_T = os.clock()
+local FLYING_MODES = {LAUNCH = true, HOLD = true, GOTO = true, ORBIT = true, DESCEND = true, DOCKHOLD = true}
+local RESTART_QUIET = 10            -- s after starting: ignore dr_restart (no echo loops)
+local function restartRefusal()
+    if S.job then return "busy with " .. S.job.name end
+    local md = S.tele and (S.teleAge or 99) < 3 and S.tele.mode
+    if md and FLYING_MODES[md] then return "the drone is flying (" .. md .. ")" end
+end
+local function restartAll(by)
+    local why = restartRefusal()
+    if why then say("WARN", "restart refused: " .. why) ev("RESTART", "refused (%s): %s", by, why) return false end
+    if by == "typed" then
+        rednet.broadcast({from = os.getComputerID(), by = "station"}, "dr_restart")
+        say("OK", "restart: told the arm and the drone, restarting the station")
+    else say("OK", "restart asked by " .. by .. ": restarting the station") end
+    ev("RESTART", "%s", by)
+    S.restart, S.quit = true, true
+    return true
+end
+
 local function handle(proto, m, from)
     if type(m) ~= "table" then return end
+    if proto == "dr_restart" then
+        if from ~= os.getComputerID() and not S.restart and os.clock() - START_T > RESTART_QUIET then
+            restartAll(string.format("%s %s", tostring(m.by or "?"), tostring(from)))
+        end
+        return
+    end
     if cfg.drone and proto:sub(1, 3) == "dr_" and from ~= cfg.drone then return end
     if proto == "dr_tele" then onTele(m, from)
     elseif proto == "dr_plan" then
@@ -568,6 +597,7 @@ local HELP = {
     "dock (by hand) | launch | recover | release | stop | arm <line>",
     "page map|profile|flight|dock | zoom n | center [x z]",
     "clear trail|map | mark <text> | replay <file> [x] | quit",
+    "restart: reload clarm, the drone and the station (not while flying)",
     "script: write lines to remote.cmd (+ wait s | waitfor MODE [s])",
 }
 
@@ -599,6 +629,7 @@ local function runLine(line)
     elseif c == "clear" and w[2] == "map" then S.obs = {}
     elseif c == "mark" then ev("MARK", "%s", line:match("^%s*%S+%s+(.*)$") or "")
     elseif c == "replay" and w[2] then startJob("replay", w[2], tonumber(w[3]))
+    elseif c == "restart" then restartAll("typed")
     elseif c == "quit" or c == "exit" then S.quit = true
     else say("WARN", "unknown command (help)") end
 end
@@ -678,7 +709,7 @@ end
 -- ---------------------------------------------------------------- remote scripts
 local REMOTE_FILE = "remote.cmd"
 local SCRIPT_ATT_MAX = 60     -- deg attitude error held 1.5 s while flying: the script stops
-local FLYING = {LAUNCH = true, HOLD = true, GOTO = true, ORBIT = true, DESCEND = true, DOCKHOLD = true}
+local FLYING = FLYING_MODES
 local function readRemote()
     if not fs.exists(REMOTE_FILE) then return nil end
     local h = fs.open(REMOTE_FILE, "r")
@@ -780,6 +811,11 @@ local function remoteLoop()
     end
 end
 
+-- S.quit set by a remote / radio restart: end even while read() waits for a key
+local function quitLoop()
+    while not S.quit do sleep(0.2) end
+end
+
 local function inputLoop()
     local hist = {}
     while not S.quit do
@@ -818,7 +854,7 @@ logw.setBackgroundColor(colors.black) logw.clear()
 ev("START", "station %d, monitor %s, drone %s, arm %s", os.getComputerID(), mon and peripheral.getName(mon) or "none",
     tostring(cfg.drone or "auto"), tostring(cfg.arm or "auto"))
 say("HELP", "type help for commands")
-local ok, err = pcall(parallel.waitForAny, inputLoop, radioLoop, pingLoop, function() drawLoop(mon) end, touchLoop, jobLoop, remoteLoop)
+local ok, err = pcall(parallel.waitForAny, inputLoop, radioLoop, pingLoop, function() drawLoop(mon) end, touchLoop, jobLoop, remoteLoop, quitLoop)
 G.flush()
 if rec then rec.close() end
 if telew then telew.close() end
@@ -826,3 +862,4 @@ term.redirect(top)
 term.setCursorPos(1, th)
 if not ok then printError(err) G.ev("FATAL", "%s", tostring(err)) G.flush() end
 print("station stopped")
+if ok and S.restart then return shell.run(shell.getRunningProgram()) end

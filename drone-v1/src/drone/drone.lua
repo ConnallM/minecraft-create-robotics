@@ -143,6 +143,7 @@ local function parse(line)
     elseif c.cmd == "hold" or c.cmd == "hover" then c.x, c.y, c.z = n(2), n(3), n(4)
     elseif c.cmd == "setdock" then c.x, c.y, c.z, c.belly = n(2), n(3), n(4), n(5)
     elseif c.cmd == "dockat" then c.x, c.y, c.z, c.home = n(2), n(3), n(4), w[2] == "home"
+    elseif c.cmd == "restart" then c.all = w[2] == "all"
     elseif c.cmd == "learn" then c.on = w[2] ~= "off"
     elseif c.cmd == "bench" or c.cmd == "balance" or c.cmd == "conn" then c.what = w[2]
     elseif c.cmd == "launch" then c.force = w[2] == "force"
@@ -203,6 +204,14 @@ local function runCommand(c, from)
             st.load, st.cap, st.budget, PW.capLearned and string.format(", learned %.0f", PW.capLearned) or "", st.propMax,
             PW.kProp[1], PW.kProp[2], PW.kElev[1], PW.kElev[2], st.over and " OVERSTRESSED" or "",
             fu.secs and string.format("%.0f s, %d items", fu.secs, fu.items) or "unknown")
+    end
+    if cmd == "restart" then
+        -- reload drone.lua (new code): a reboot, so startup.lua runs it again. Docked, the
+        -- connector stays latched through it. Never while flying.
+        if not idle() and N.mode ~= "KILL" then return false, "not while flying (" .. N.mode .. ")" end
+        if c.all then K.send({from = os.getComputerID(), by = "drone"}, "dr_restart") end
+        D.restart, D.running = true, false
+        return true, "restarting"
     end
     if cmd == "quit" then
         if not idle() and N.mode ~= "KILL" then return false, "not while flying (kill first)" end
@@ -265,6 +274,12 @@ local function handleRadio(s)
                 local okc, ok, msg = pcall(runCommand, c, "station")
                 if not okc then ok, msg = false, "command failed: " .. tostring(ok) ev("ERROR", "command %s: %s", tostring(m.line or m.cmd), tostring(msg)) end
                 K.ack(m.seq, ok, msg)
+            end
+        elseif p == "dr_restart" and type(m) == "table" then
+            -- the arm or the station is restarting everything: follow unless flying
+            if os.clock() - (D.startT or 0) > 10 then
+                local ok, msg = runCommand({cmd = "restart"}, string.format("%s %s", tostring(m.by), tostring(it.from)))
+                ev("RESTART", "asked by %s %s: %s", tostring(m.by), tostring(it.from), ok and "restarting" or ("refused, " .. msg))
             end
         elseif p == "cl6_dock" and type(m) == "table" and (m.id == nil or m.id == K.ID) then
             if m.state == "arm" and m.id == K.ID then
@@ -576,10 +591,12 @@ boot()
 if args[1] == "bench" then D.bench = args[2] or "props" end
 term.clear()
 ev("START", "mode %s", N.mode)
+D.startT = os.clock()
 local ok, err = pcall(parallel.waitForAny, controlLoop, K.listen, ui, redraw, gpsLoop, fuelLoop)
 hw.safe()
 pcall(function() parallel.waitForAll(table.unpack((function() local f = {} for _, j in ipairs(hw.jobs()) do f[#f + 1] = function() pcall(j) end end return f end)())) end)
 MAP.save()
 if not ok then ev("FATAL", "%s", tostring(err)) G.flush() error(err, 0) end
-ev("EXIT", "")
+ev("EXIT", D.restart and "restart" or "")
 G.close()
+if ok and D.restart then sleep(0.5) os.reboot() end

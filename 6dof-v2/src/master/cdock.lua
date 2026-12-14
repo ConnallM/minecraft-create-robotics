@@ -1059,6 +1059,13 @@ function M.dock(target, gap, opts)
         M.holding = {id = beaconId, t = os.clock()}
         while true do
             local e, a, b, proto = os.pullEvent()
+            -- restart (dr_restart from the drone / station, or `arm restart`): stop holding on but
+            -- leave it attached (like q); clarm restarts and takes it back (M.restartReq)
+            if e == "rednet_message" and proto == "dr_restart" and a ~= os.getComputerID() and type(b) == "table" then
+                M.restartReq = {by = tostring(b.by) .. " " .. tostring(a), id = beaconId}
+                C.LOG("DOCK keep: restart asked by %s", M.restartReq.by)
+                e, a = "key", keys.q
+            end
             -- the station's netWatch is busy running this dock, so its radio
             -- release/stop arrives here directly
             if e == "rednet_message" and proto == C.P .. "cmd" and type(b) == "table" then
@@ -1068,6 +1075,11 @@ function M.dock(target, gap, opts)
                     e = "cl6_release"
                 elseif cmd == "stop" then
                     rednet.send(a, {seq = b.seq, ok = true, msg = "stopping (kept attached)"}, C.P .. "status")
+                    e, a = "key", keys.q
+                elseif cmd == "restart" then
+                    rednet.send(a, {seq = b.seq, ok = true, msg = "restarting (kept attached)"}, C.P .. "status")
+                    rednet.broadcast({from = os.getComputerID(), by = "clarm"}, "dr_restart")
+                    M.restartReq = {by = "station " .. tostring(a), id = beaconId}
                     e, a = "key", keys.q
                 elseif cmd == "orient" or cmd == "launchpose" then
                     -- orient: turn the held ship so its nose points straight up; launchpose [find]:

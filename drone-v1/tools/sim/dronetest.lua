@@ -204,6 +204,8 @@ CC.tick = function(T)
         if thrustSign(1) > 0 and thrustSign(2) > 0 then mark("released pushing forward") end
     end
     if phase == "flying" and N.mode == "HOLD" then mark("hold") phase = "hold" marks.holdT = T end
+    if phase == "hold" and T > marks.holdT + 1 and not marks.flyRestart then
+        marks.flyRestart = T CC.deliver(89, {from = 89, by = "clarm"}, "dr_restart") end      -- refused: flying
     if phase == "hold" and T > marks.holdT + 4 then cmd("goto 14 84 6") phase = "goto" end
     if phase == "goto" and N.mode == "HOLD" and N.goal then mark("arrived") phase = "arrived" marks.arrT = T end
     if phase == "arrived" and T > marks.arrT + 2 then cmd("orbit 14 6 16 84") phase = "orbit" end
@@ -217,7 +219,8 @@ CC.tick = function(T)
         mark("steady at dock") hwst.conn = "arm_conn" hwst.heldAt = V.copy(sim.p) hwst.held = true phase = "latched"
     end
     if phase == "latched" and N.mode == "DOCKED" then mark("docked") phase = "done" end
-    if phase == "done" and not marks.quitSent then marks.quitSent = true cmd("quit") end
+    -- docked: the arm restarts everything -> the drone reboots (os.reboot) to load new code
+    if phase == "done" and not marks.quitSent then marks.quitSent = true CC.deliver(89, {from = 89, by = "clarm"}, "dr_restart") end
 end
 
 -- strict globals: record reads of names nobody defined (typos like cfg for D.cfg)
@@ -226,6 +229,8 @@ local OPTIONAL = {sublevel = true, ship = true, aero = true, cc_sable = true, ji
 setmetatable(_G, {__index = function(_, k)
     if not OPTIONAL[k] then undefGlobals[k] = (undefGlobals[k] or 0) + 1 end
 end})
+local rebooted = false
+os.reboot = function() rebooted = true end
 local ok, err = CC.run(function() dofile(SRCDIR .. "drone.lua") end, 240)
 setmetatable(_G, nil)
 say(string.format("run ended: %s %s at T=%.1f", tostring(ok), tostring(err), CC.T))
@@ -270,6 +275,9 @@ all = check("never overstressed", stats.overTicks == 0, string.format("max load 
 all = check("low fuel -> RTH", marks.rth ~= nil) and all
 all = check("dock hold steady + latched", marks["steady at dock"] ~= nil) and all
 all = check("spun down to DOCKED", marks.docked ~= nil) and all
+local function evHas(pat) for _, e in ipairs(events) do if e:find(pat) then return true end end return false end
+all = check("restart refused while flying", evHas("RESTART asked by clarm 89: refused, not while flying")) and all
+all = check("restart while docked -> reboot", rebooted and evHas("RESTART asked by clarm 89: restarting")) and all
 all = check("never fell", stats.minY > HOME[2] - 3, string.format("min y %.1f", stats.minY)) and all
 all = check("flight log written", (function() for _, f in ipairs(files) do if f:find("flight") then return true end end end)(), table.concat(files, " ")) and all
 if not all or verbose then for _, e in ipairs(events) do if verbose or e:find("STRESS") or e:find("FUEL") or e:find("FAILSAFE") or e:find("MODE") or e:find("ERROR") then say("  " .. e) end end end

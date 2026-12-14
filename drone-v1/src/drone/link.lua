@@ -34,7 +34,7 @@ function K.open()
 end
 
 -- background receiver (run in parallel with the main loop)
-local WANT = {cl6_dock = true, dr_cmd = true, cl6_status = true}
+local WANT = {cl6_dock = true, dr_cmd = true, cl6_status = true, dr_restart = true}
 function K.listen()
     while true do
         local id, msg, proto = rednet.receive()

@@ -784,6 +784,7 @@ local HELP_ALL = {
     {"orient  turn the held ship nose-up (before a launch)", W_},
     {"launchpose [set|find]  ship to launch pose / save now", W_},
     {"held drone  still latched after a clarm restart", W_},
+    {"restart  reload clarm + drone + station code (restart full = whole arm, remote)", W_},
     {" keep: hold on until release (station: cl6_cmd)", W_},
     {" tow: [free] [speed S] [nohull]  free=may tilt", W_},
     {"space bar = emergency stop during a move", colors.lightGray},
@@ -964,6 +965,23 @@ end
 
 -- One command line, from the keyboard or the remote file. Returns "quit" to exit.
 local busy = false   -- only one command runs at a time (keyboard and remote share it)
+
+-- restart: reload clarm itself (new code) without rebooting computer 89 - a reboot reboots
+-- the EE and drops whatever it holds. Also sent to the drone + station (dr_restart), which
+-- restart too; a dr_restart from them restarts clarm. What it held and the master power
+-- come back after (the "reheld" file).
+local START_T = os.clock()
+local restartReq = false
+local REHELD = "reheld"
+local function softRestart(by)
+    local h = cdock.holding or cdock.kept or cdock.restartReq
+    local f = fs.open(REHELD, "w")
+    f.write(textutils.serialise({id = h and h.id, powered = powered}))
+    f.close()
+    LOG("RESTART %s (clarm only%s)", by, h and (", holding " .. tostring(h.id)) or "")
+    good("Restarting clarm (" .. by .. ")...")
+    restartReq = true
+end
 local function runCommand(line, fromRemote)
         local w = {}
         for s in (line or ""):gmatch("%S+") do w[#w + 1] = s end
@@ -1042,8 +1060,14 @@ local function runCommand(line, fromRemote)
             for i = 3, #w do if w[i] == "check" then check = true elseif tonumber(w[i]) then nums[#nums + 1] = tonumber(w[i]) end end
             cdemo.trace(w[2], nums[1], nums[2], check)
         elseif cmd == "dance" then cdemo.dance(n)
+        elseif cmd == "restart" and (w[2] or ""):lower() ~= "full" then
+            -- restart: clarm, the drone and the station all reload their code
+            rednet.broadcast({from = os.getComputerID(), by = "clarm"}, "dr_restart")
+            softRestart(fromRemote and "remote" or "typed")
+        elseif cmd == "restart" and (cdock.holding or cdock.kept) then
+            err("restart full reboots the EE and would drop what it holds - use  restart")
         elseif cmd == "restart" and fromRemote then
-            -- remote only: reload clarm (new model / code) without anyone at the keyboard
+            -- restart full, remote only: reboot the whole arm (joints + EE reload their code too)
             good("Restarting clarm (remote request)...")
             LOG("RESTART remote")
             local h = fs.open("autoclarm", "w") h.write("1") h.close()
@@ -1350,9 +1374,56 @@ local function statusBeat()
     end
 end
 
-local ok, fatal = pcall(parallel.waitForAny, repl, leakWatch, remoteWatch, netWatch, statusBeat, ui.ticker)
+-- dr_restart from the drone / station: restart clarm too (not in the middle of a command,
+-- nor in the first seconds after starting: no echoes). After a restart: take back what it
+-- held and the master power.
+local function restartWatch()
+    while not restartReq do
+        local from, m = rednet.receive("dr_restart", 0.5)
+        if cdock.restartReq and not busy then
+            softRestart(cdock.restartReq.by)          -- keep-hold let go of the controls for it
+        elseif from and from ~= os.getComputerID() and type(m) == "table" and os.clock() - START_T > 10 then
+            if cdock.holding or cdock.restartReq then
+                -- keep-hold (dock ... keep) sees it too: it ends the dock, then restarts (above)
+            elseif busy then
+                LOG("RESTART refused (busy) from %s %s", tostring(m.by), tostring(from))
+                warn("restart asked by " .. tostring(m.by) .. " - refused, busy")
+            else softRestart(tostring(m.by) .. " " .. tostring(from)) end
+        end
+    end
+end
+
+local function reheldWatch()
+    if fs.exists(REHELD) then
+        local f = fs.open(REHELD, "r")
+        local t = textutils.unserialise(f.readAll() or "") or {}
+        f.close()
+        fs.delete(REHELD)
+        if t.powered then
+            sleep(1)
+            if powerOn() then good("Master power back on (it was on before the restart)") end
+        end
+        if t.id then
+            -- the drone reboots too: give it up to 30 s to send telemetry again
+            local deadline, ok, why = os.clock() + 30
+            repeat
+                if not busy and not (cdock.holding or cdock.kept) then ok, why = cdock.adopt(tostring(t.id)) end
+                if cdock.holding or cdock.kept then ok = true break end
+                sleep(1)
+            until os.clock() > deadline
+            if ok then good("Holding " .. tostring(t.id) .. " again after the restart")
+            else warn("after the restart: " .. tostring(why or "busy") .. " - type  held drone") end
+            LOG("RESTART reheld %s: %s", tostring(t.id), ok and "ok" or tostring(why))
+        end
+    end
+    while true do sleep(3600) end
+end
+
+local ok, fatal = pcall(parallel.waitForAny, repl, leakWatch, remoteWatch, netWatch, statusBeat, ui.ticker,
+    restartWatch, reheldWatch)
 powerOff()
 ui.shutdown()
 _G.print("clarm stopped - master power OFF")
 if not ok then LOG("FATAL %s", tostring(fatal)) error(fatal, 0) end
 LOG("EXIT clarm")
+if restartReq then return shell.run(shell.getRunningProgram()) end

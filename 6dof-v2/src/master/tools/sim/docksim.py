@@ -280,6 +280,7 @@ function BROADCAST(m, p)
     deliver({joint = 0}, "cl6_ready")
   elseif p == "cl6_dockinfo" then if not EE_DEAD then deliver({side = DOCKSIDE or "left", name = "clarm-tool"}, "cl6_dockinfo_r") end
   elseif p == "cl6_reboot" then EE_DEAD = false
+  elseif p == "dr_restart" then DOCKLOG[#DOCKLOG+1] = string.format("t=%.1f dr_restart by %s", T, tostring(m.by))
   elseif p == "cl6_dock" and REPORT and m.state == "arm" and m.id == "ee" then
     REPORT_AT = T + (REPORT_DELAY or 3)
     DOCKLOG[#DOCKLOG+1] = string.format("t=%.1f dock arm (ee)", T)
@@ -343,12 +344,21 @@ function TICK()
     if not FERRY_PARSED then FERRY_PARSED = true for d, t in tostring(FERRY_GO):gmatch("(%a+)@([%d.]+)") do FERRY_Q[#FERRY_Q+1] = {d = d, t = tonumber(t)} end end
     if FERRY_Q[1] and T >= FERRY_Q[1].t then local f = table.remove(FERRY_Q, 1) LOGS[#LOGS+1] = string.format("SIM t=%.1f rider asks for %s", T, f.d) deliver({dest = f.d}, "cl6_ferry_go") end
   end
+  -- DRRESTART_AT=s: the station (125) broadcasts dr_restart (restart all three)
+  if DRRESTART_AT and T >= DRRESTART_AT then DRRESTART_AT = nil LOGS[#LOGS+1] = string.format("SIM t=%.1f station: dr_restart", T) os.queueEvent("rednet_message", 125, {from = 125, by = "station"}, "dr_restart") end
   -- RELEASE_AT=s: the drone station sends "release" over cl6_cmd
   if RELEASE_AT and T >= RELEASE_AT then RELEASE_AT = nil LOGS[#LOGS+1] = string.format("SIM t=%.1f station: release", T) deliver({line = "release", seq = 7}, "cl6_cmd") end
   if T > QUIT_AT and not quitSent then quitSent = true os.queueEvent("key", keys.q) end
 end
+-- restart re-runs clarm with shell.run: logged, not re-run here
+os.getComputerID = os.getComputerID or function() return 89 end
+shell = {run = function(p) LOGS[#LOGS+1] = string.format("SIM t=%.1f shell.run %s (reheld: %s)", T, p, tostring(FILES["reheld"])) return true end,
+  getRunningProgram = function() return "clarm.lua" end}
 SNAPS = {}
-read = function() SNAPS[#SNAPS+1] = SNAP() local c = table.remove(CMDS, 1) return c or "quit" end
+read = function() SNAPS[#SNAPS+1] = SNAP() local c = table.remove(CMDS, 1)
+  -- READ_WAIT=1: out of commands, the prompt waits like the real one (q at QUIT_AT ends it)
+  if not c and READ_WAIT then while true do local e, k = os.pullEvent() if e == "key" and k == keys.q then break end end end
+  return c or "quit" end
 local okR, errR = RUN(function() dofile("clarm.lua") end, (QUIT_AT or 70) + (SIM_EXTRA or 60))
 ERR = okR and "none" or tostring(errR)
 ''')
