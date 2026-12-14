@@ -156,7 +156,10 @@ CC.tick = function(T)
     end
 end
 
+local undef = {}
+setmetatable(_G, {__index = function(_, k) undef[k] = true end})
 local ok, err = CC.run(function() dofile(SRCDIR .. "../station/station.lua") end, 130)
+setmetatable(_G, nil)
 say("run:", ok, err)
 
 -- ---------------------------------------------------------------- results
@@ -189,6 +192,8 @@ for l in log:gmatch("[^\n]+") do say(l:sub(12)) end
 if show then
     for _, p in ipairs(pages) do say("=== monitor: " .. p[1]) say(p[2]) end
 end
+do local t = {} for k in pairs(undef) do t[#t + 1] = k end
+   checks[#checks + 1] = {"no undefined globals read " .. table.concat(t, " "), #t == 0} end
 local bad = 0
 for _, c in ipairs(checks) do say(string.format("%-28s %s", c[1], c[2] and "PASS" or "FAIL")) if not c[2] then bad = bad + 1 end end
 

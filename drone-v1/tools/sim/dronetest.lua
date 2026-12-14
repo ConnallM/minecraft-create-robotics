@@ -140,6 +140,15 @@ CC.tick = function(T)
     end
     if phase == "boot2" and T > marks.dT + 0.5 then
         if hwst.connPow then mark("connector powered docked") end
+        marks.cq = cmd("conn") marks.coff = cmd("conn off") phase = "connoff" marks.cT = T
+    end
+    if phase == "connoff" and T > marks.cT + 0.5 then
+        local q, o = acks[marks.cq], acks[marks.coff]
+        if q and q.ok and tostring(q.msg):find("relay_c") and o and o.ok and not hwst.connPow then mark("conn query + conn off") end
+        marks.cauto = cmd("conn auto") phase = "connauto" marks.cT = T
+    end
+    if phase == "connauto" and T > marks.cT + 0.5 then
+        if acks[marks.cauto] and acks[marks.cauto].ok and hwst.connPow then mark("conn auto") end
         cmd("setdock") phase = "setdock" marks.sdT = T
     end
     if phase == "setdock" and T > marks.sdT + 1 then cmd("launch") phase = "launching" end
@@ -159,7 +168,14 @@ CC.tick = function(T)
     if phase == "done" and not marks.quitSent then marks.quitSent = true cmd("quit") end
 end
 
+-- strict globals: record reads of names nobody defined (typos like cfg for D.cfg)
+undefGlobals = {}
+local OPTIONAL = {sublevel = true, ship = true, aero = true, cc_sable = true, jit = true}
+setmetatable(_G, {__index = function(_, k)
+    if not OPTIONAL[k] then undefGlobals[k] = (undefGlobals[k] or 0) + 1 end
+end})
 local ok, err = CC.run(function() dofile(SRCDIR .. "drone.lua") end, 240)
+setmetatable(_G, nil)
 say(string.format("run ended: %s %s at T=%.1f", tostring(ok), tostring(err), CC.T))
 
 -- ---------------------------------------------------------------- checks
@@ -178,6 +194,9 @@ all = check("boots PARKED (not latched)", marks["parked at boot"] ~= nil) and al
 all = check("launch refused while unlatched", marks["launch refused unlatched"] ~= nil) and all
 all = check("latch -> DOCKED", marks["docked on latch"] ~= nil) and all
 all = check("connector relay on while docked", marks["connector powered docked"] ~= nil) and all
+all = check("conn / conn off (relay off)", marks["conn query + conn off"] ~= nil) and all
+all = check("conn auto (docked: relay on again)", marks["conn auto"] ~= nil) and all
+all = check("no undefined globals read", next(undefGlobals) == nil, (function() local t = {} for k in pairs(undefGlobals) do t[#t + 1] = k end return table.concat(t, " ") end)()) and all
 all = check("launched (spin-up ready, released)", marks.ready ~= nil, marks.ready and string.format("ready at %.1fs", marks.ready) or "") and all
 all = check("hold after launch", marks.hold ~= nil) and all
 all = check("goto arrived", marks.arrived ~= nil) and all

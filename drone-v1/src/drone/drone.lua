@@ -184,10 +184,10 @@ local function runCommand(c, from)
         -- the belly connector's relay: on / off by hand (testing), auto = the dock logic
         local w = c.what
         if w ~= "on" and w ~= "off" and w ~= "auto" then
-            return true, string.format("connector %s, relay %s (%s), latched to %s", tostring(cfg.connector or "none"),
-                tostring(cfg.connRelay or "none"), D.connHand or "auto", tostring(hw.state.connected))
+            return true, string.format("connector %s, relay %s (%s), latched to %s", tostring(D.cfg.connector or "none"),
+                tostring(D.cfg.connRelay or "none"), D.connHand or "auto", tostring(hw.state.connected))
         end
-        if not cfg.connRelay then return false, "no connector relay in drone.cfg (drone setup, step 4)" end
+        if not D.cfg.connRelay then return false, "no connector relay in drone.cfg (drone setup, step 4)" end
         D.connHand = w ~= "auto" and w or nil
         return true, "connector relay " .. w
     end
@@ -252,7 +252,8 @@ local function handleRadio(s)
             if m.cmd == "ping" then K.heard()
             else
                 local c = m.line and parse(m.line) or m
-                local ok, msg = runCommand(c, "station")
+                local okc, ok, msg = pcall(runCommand, c, "station")
+                if not okc then ok, msg = false, "command failed: " .. tostring(ok) ev("ERROR", "command %s: %s", tostring(m.line or m.cmd), tostring(msg)) end
                 K.ack(m.seq, ok, msg)
             end
         elseif p == "cl6_dock" and type(m) == "table" and (m.id == nil or m.id == K.ID) then
@@ -437,7 +438,8 @@ local function ui()
         local line = read()
         if line and line:match("%S") then
             local c = parse(line)
-            local ok, msg = runCommand(c, "keyboard")
+            local okc, ok, msg = pcall(runCommand, c, "keyboard")
+            if not okc then ok, msg = false, "command failed: " .. tostring(ok) ev("ERROR", "command %s: %s", line, tostring(msg)) end
             say("%s %s", ok and "ok:" or "no:", tostring(msg))
         end
     end
