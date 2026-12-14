@@ -96,6 +96,17 @@ local function boot()
     C.elZero = D.cfg.elZero or elevonZeros(model)
     hw.init(D.cfg, function(fmt, ...) ev("HW", fmt, ...) end)
     for i = 1, 2 do hw.axes[i] = A.props[i] and A.props[i].axis end
+    -- every peripheral drone.cfg names must be on the network: a part replaced since the
+    -- setup gets a new name, and writes to the old one do nothing (no error, no motion)
+    local missing = {}
+    local function walk(t)
+        for _, v in pairs(t) do
+            if type(v) == "table" then walk(v)
+            elseif type(v) == "string" and v:match("_%d+$") and not hw.p(v) then missing[#missing + 1] = v end
+        end
+    end
+    walk(D.cfg)
+    if #missing > 0 then ev("HW", "MISSING (in drone.cfg, not on the network - rerun drone setup): %s", table.concat(missing, " ")) end
     if (D.cfg.gyroTilt or 1) < 0 then ev("HW", "gyro tilt reversed (cfg gyroTilt = -1)") end
     PW.init(D.cfg, model, ev)
     hw.power = PW
@@ -196,8 +207,13 @@ local function runCommand(c, from)
         -- the belly connector's relay: on / off by hand (testing), auto = the dock logic
         local w = c.what
         if w ~= "on" and w ~= "off" and w ~= "auto" then
-            return true, string.format("connector %s, relay %s (%s), latched to %s", tostring(D.cfg.connector or "none"),
-                tostring(D.cfg.connRelay or "none"), D.connHand or "auto", tostring(hw.state.connected))
+            -- found/MISSING: a cfg name that isn't on the network (rebuilt drone, setup not rerun)
+            -- does nothing, silently - the list shows what the network has
+            local function there(n) return n and (hw.p(n) and "found" or "MISSING") or "-" end
+            return true, string.format("connector %s (%s), relay %s (%s) %s, power %s, latched to %s; network has connectors %s, relays %s",
+                tostring(D.cfg.connector or "none"), there(D.cfg.connector), tostring(D.cfg.connRelay or "none"), there(D.cfg.connRelay),
+                D.connHand or "auto", tostring(D.connOn), tostring(hw.state.connected),
+                table.concat(hw.found.connector or {}, " "), table.concat(hw.found.relay or {}, " "))
         end
         if not D.cfg.connRelay then return false, "no connector relay in drone.cfg (drone setup, step 4)" end
         D.connHand = w ~= "auto" and w or nil
