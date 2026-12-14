@@ -525,6 +525,13 @@ function JOBS.dock()
     if not fresh() then fail("no telemetry from the drone") end
     local m = mode()
     if bothDocked() then return "already docked (drone latched, arm holding)" end
+    if m == "KILL" then
+        -- killed (props already off): clear it, then dock by hand as usual
+        step("clearing KILL")
+        ack(toDrone("reset"), 5, "reset")
+        waitFor("drone out of KILL", 5, function() return mode() ~= "KILL" end, lostDrone)
+        m = mode()
+    end
     if m ~= "PARKED" and m ~= "DOCKED" then fail("drone is " .. tostring(m) .. " - dock by hand only with the props off") end
     if S.tele.connRelay == false then
         fail("the drone has no connector relay in drone.cfg (run 'drone setup', step 4): its connector can't lock")
@@ -590,10 +597,11 @@ end
 
 -- ---------------------------------------------------------------- commands
 local DRONE = {["goto"] = 1, fly = 1, orbit = 1, hold = 1, hover = 1, rth = 1, home = 1, descend = 1, setdock = 1,
-    learn = 1, bench = 1, save = 1, status = 1, abort = 1, power = 1, balance = 1, conn = 1, dockat = 1}
+    learn = 1, bench = 1, save = 1, status = 1, abort = 1, power = 1, balance = 1, conn = 1, dockat = 1, reset = 1, unkill = 1}
 
 local HELP = {
     "goto x [y] z | fly x z [alt] | orbit x z [r] [alt]",
+    "reset: clear KILL (props stay off) - dock does it too",
     "hold | rth | descend | kill | setdock | learn on|off | power | balance",
     "bench props|elevons | conn [on|off|auto] | save | status   (-> drone)",
     "dock (by hand) | launch | recover | release | stop | arm <line>",

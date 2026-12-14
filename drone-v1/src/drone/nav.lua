@@ -122,6 +122,13 @@ function N.command(c, s)
     local cmd = c.cmd
     local here = s and s.p
     if cmd == "kill" then setMode("KILL", "command") return true, "killed" end
+    if cmd == "reset" or cmd == "unkill" then
+        -- out of KILL with everything still off: PARKED, or DOCKED if the connector is latched
+        -- (the same as after a reboot). Then station 'dock' / 'launch' work again.
+        if N.mode ~= "KILL" then return false, "not killed (" .. N.mode .. ")" end
+        setMode(N.connected and "DOCKED" or "PARKED", "reset")
+        return true, "reset: " .. N.mode .. " (props off)"
+    end
     if cmd == "hold" or cmd == "hover" then
         if not here then return false, "no position" end
         N.holdP = c.x and {c.x, c.y or here[2], c.z} or V.copy(here)
