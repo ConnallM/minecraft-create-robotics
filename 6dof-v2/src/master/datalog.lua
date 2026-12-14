@@ -2,26 +2,35 @@
 -- Same file on the master (89), the end effector (90) and the docking beacons
 -- (65 cube, 91 ship). Files go in data/, named <epoch ms>_<tag>.csv, so they
 -- sort oldest first. CC computers have limited disk (computer_space_limit,
--- 1 MB by default): before and while writing, the oldest data files are
--- deleted to keep KEEP_FREE bytes free, and a file stops growing (rather than
--- fill the disk) if that isn't enough.
+-- 1 MB by default, 10 MB here): before and while writing, the oldest timestamped
+-- data files are deleted to keep keepFree() bytes free - 30% of the disk, so code
+-- updates, configs and the event log always fit (at 100 kB free the drone filled
+-- its 10 MB with flight logs and could no longer save) - and a file stops growing
+-- (rather than fill the disk) if that isn't enough. Running files without a
+-- timestamp (docks.csv, shipdyn.csv) are never deleted.
 local M = {}
 M.DIR = "data"
-M.KEEP_FREE = 100 * 1024
+M.KEEP_FREE = 100 * 1024                -- bytes: the least kept free
+M.KEEP_FRAC = 0.3                       -- and this share of the disk
 M.FLUSH_EVERY = 20                      -- lines
 M.MAX_FILE = 2 * 1024 * 1024            -- bytes: one file stops growing here (never fills the disk)
 
 local function free() local ok, f = pcall(fs.getFreeSpace, "/") return ok and f or 0 end
+function M.keepFree()
+    local ok, cap = pcall(fs.getCapacity, "/")
+    return math.max(M.KEEP_FREE, (ok and tonumber(cap) or 0) * M.KEEP_FRAC)
+end
 
 -- delete the oldest data files (never `keep`) until there's room; false if it can't
 function M.prune(keep)
-    if not fs.exists(M.DIR) then return free() >= M.KEEP_FREE end
-    while free() < M.KEEP_FREE do
+    local want = M.keepFree()
+    if not fs.exists(M.DIR) then return free() >= want end
+    while free() < want do
         local files = fs.list(M.DIR)
         table.sort(files)
         local victim
         for _, f in ipairs(files) do
-            if fs.combine(M.DIR, f) ~= keep then victim = f break end
+            if f:match("^%d+_") and fs.combine(M.DIR, f) ~= keep then victim = f break end
         end
         if not victim then return false end
         fs.delete(fs.combine(M.DIR, victim))
@@ -52,7 +61,7 @@ function M.open(tag, header)
         end
         if w.lines % M.FLUSH_EVERY == 0 then
             h.flush()
-            if free() < M.KEEP_FREE / 2 and not M.prune(path) then
+            if free() < M.keepFree() / 2 and not M.prune(path) then
                 h.writeLine("# disk full - stopped")
                 h.close() h = nil w.full = true
             end
