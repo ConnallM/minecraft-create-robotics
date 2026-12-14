@@ -18,7 +18,7 @@ What it finds (and prints, so a wrong guess is easy to spot):
 The masses are only a first guess: the flight computer reads the real mass,
 centre of mass and inertia from cc_sable at boot.
 """
-import gzip, struct, sys, math, os
+import gzip, json, struct, sys, math, os
 
 # ---------------------------------------------------------------- NBT
 def read_nbt(b):
@@ -56,23 +56,18 @@ def read_nbt(b):
 DIRS = {"east": (1, 0, 0), "west": (-1, 0, 0), "up": (0, 1, 0), "down": (0, -1, 0),
         "south": (0, 0, 1), "north": (0, 0, -1)}
 
-# Sable masses (data/sable/physics_block_properties + block tags), the ones a drone uses
-MASS = {
-    "create:white_sail": 0.25, "create:sail_frame": 0.25, "minecraft:white_wool": 0.25,
-    "create:shaft": 0.5, "create:cogwheel": 0.5, "create:large_cogwheel": 0.5,
-    "simulated:swivel_bearing": 0.75, "simulated:docking_connector": 1.0,
-    "create:brass_block": 4.0,                                  # in-game kpg (ballast)
-    # #sable:light (0.5)
-    "minecraft:barrel": 0.5, "create:andesite_funnel": 0.5, "create:brass_funnel": 0.5,
-    "create:andesite_encased_shaft": 0.5, "create:andesite_encased_cogwheel": 0.5,
-    "create:andesite_encased_large_cogwheel": 0.5, "create:brass_encased_shaft": 0.5,
-    "create:brass_encased_cogwheel": 0.5, "create:brass_encased_large_cogwheel": 0.5,
-}
-def mass_of(name):
-    if name in MASS: return MASS[name]
-    if name.endswith("_sail") or name.endswith("symmetric_sail"): return 0.25   # #create:windmill_sails
-    if name.endswith("_wool"): return 0.25
-    return 1.0
+# Sable masses: sable_mass.json, resolved from the installed mods' data by sablemass.py
+# (rerun that after a mod update). Blocks it doesn't list weigh 1.0.
+_MT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sable_mass.json")
+MASS = json.load(open(_MT))["blocks"] if os.path.exists(_MT) else {}
+if not MASS: print("WARNING: no sable_mass.json - every block counted as 1.0 (run sablemass.py)")
+def mass_of(name, props=None):
+    e = MASS.get(name)
+    if not e: return 1.0
+    for k, v in (e.get("states") or {}).items():
+        key, val = k.split("=")
+        if props and str(props.get(key)) == val: return v
+    return e["mass"]
 
 def add(a, b): return tuple(x + y for x, y in zip(a, b))
 def sub(a, b): return tuple(x - y for x, y in zip(a, b))
@@ -243,11 +238,11 @@ def main():
         sensors.append({"pos": r, "dir": d, "role": role})
 
     # --- mass properties (first guess)
-    M = sum(mass_of(n) for n, _ in blocks.values())
-    com = [sum(mass_of(n) * p[i] for p, (n, _) in blocks.items()) / M for i in range(3)]
+    M = sum(mass_of(n, pr) for n, pr in blocks.values())
+    com = [sum(mass_of(n, pr) * p[i] for p, (n, pr) in blocks.items()) / M for i in range(3)]
     I = [[0.0] * 3 for _ in range(3)]
-    for p, (n, _) in blocks.items():
-        m = mass_of(n); r = [p[i] - com[i] for i in range(3)]; r2 = sum(v * v for v in r)
+    for p, (n, pr) in blocks.items():
+        m = mass_of(n, pr); r = [p[i] - com[i] for i in range(3)]; r2 = sum(v * v for v in r)
         for i in range(3):
             for j in range(3):
                 I[i][j] += m * ((r2 if i == j else 0) - r[i] * r[j]) + (m / 6 if i == j else 0)

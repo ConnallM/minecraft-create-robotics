@@ -1,0 +1,6690 @@
+{
+"_doc": "Sable block masses resolved from the installed mods by sablemass.py; blocks not listed weigh 1.0",
+"blocks": {
+"aeroencasedpipe:black_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:blue_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:brown_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:cyan_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:gray_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:green_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:light_blue_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:light_gray_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:lime_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:magenta_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:orange_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:pink_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:purple_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:red_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:white_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeroencasedpipe:yellow_envelope_encased_pipe": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:black_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:black_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:blue_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:blue_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:brown_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:brown_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:cyan_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:cyan_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:gray_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:gray_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:green_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:green_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:light_blue_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:light_blue_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:light_gray_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:light_gray_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:lime_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:lime_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:magenta_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:magenta_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:orange_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:orange_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:pink_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:pink_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:purple_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:purple_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:red_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:red_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:white_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:white_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:yellow_envelope": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"aeronautics:yellow_envelope_encased_shaft": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"architects_palette:algal_cage_lantern": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"architects_palette:entwine_bars": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"architects_palette:glowstone_cage_lantern": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"architects_palette:hazard_sign": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"architects_palette:nether_brass_chain": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"architects_palette:nether_brass_lantern": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"architects_palette:redstone_cage_lantern": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"architects_palette:sunmetal_bars": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"copycats:copycat_beam": {
+"mass": 0.5
+},
+"copycats:copycat_board": {
+"mass": 0.25
+},
+"copycats:copycat_byte": {
+"mass": 0.5
+},
+"copycats:copycat_byte_panel": {
+"mass": 0.25
+},
+"copycats:copycat_catwalk": {
+"mass": 0.25
+},
+"copycats:copycat_cogwheel": {
+"mass": 0.5
+},
+"copycats:copycat_corner_slice": {
+"mass": 0.125,
+"states": {
+"layers=2": 0.25,
+"layers=3": 0.375,
+"layers=4": 0.5,
+"layers=5": 0.625,
+"layers=6": 0.75,
+"layers=7": 0.875,
+"layers=8": 1.0
+}
+},
+"copycats:copycat_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"copycats:copycat_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"copycats:copycat_fence_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"copycats:copycat_flat_pane": {
+"mass": 0.25
+},
+"copycats:copycat_folding_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"copycats:copycat_half_layer": {
+"mass": 0.5
+},
+"copycats:copycat_half_panel": {
+"mass": 0.0
+},
+"copycats:copycat_iron_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"copycats:copycat_iron_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"copycats:copycat_ladder": {
+"mass": 0.25
+},
+"copycats:copycat_large_cogwheel": {
+"mass": 0.5
+},
+"copycats:copycat_layer": {
+"mass": 0.125,
+"states": {
+"layers=2": 0.25,
+"layers=3": 0.375,
+"layers=4": 0.5,
+"layers=5": 0.625,
+"layers=6": 0.75,
+"layers=7": 0.875,
+"layers=8": 1.0
+}
+},
+"copycats:copycat_pane": {
+"mass": 0.25
+},
+"copycats:copycat_shaft": {
+"mass": 0.5
+},
+"copycats:copycat_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"copycats:copycat_slice": {
+"mass": 0.125,
+"states": {
+"layers=2": 0.25,
+"layers=3": 0.375,
+"layers=4": 0.5,
+"layers=5": 0.625,
+"layers=6": 0.75,
+"layers=7": 0.875,
+"layers=8": 1.0
+}
+},
+"copycats:copycat_sliding_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"copycats:copycat_slope": {
+"mass": 0.5
+},
+"copycats:copycat_slope_layer": {
+"mass": 0.125,
+"states": {
+"layers=2": 0.25,
+"layers=3": 0.375,
+"layers=4": 0.5,
+"layers=5": 0.625,
+"layers=6": 0.75,
+"layers=7": 0.875,
+"layers=8": 1.0
+}
+},
+"copycats:copycat_stacked_half_layer": {
+"mass": 0.5
+},
+"copycats:copycat_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"copycats:copycat_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"copycats:copycat_vertical_half_layer": {
+"mass": 0.5
+},
+"copycats:copycat_vertical_slice": {
+"mass": 0.125,
+"states": {
+"layers=2": 0.25,
+"layers=3": 0.375,
+"layers=4": 0.5,
+"layers=5": 0.625,
+"layers=6": 0.75,
+"layers=7": 0.875,
+"layers=8": 1.0
+}
+},
+"copycats:copycat_vertical_slope": {
+"mass": 0.5
+},
+"copycats:copycat_vertical_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"copycats:copycat_vertical_step": {
+"mass": 0.25
+},
+"create:acacia_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:andesite_alloy_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"create:andesite_bars": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:andesite_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:andesite_encased_cogwheel": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:andesite_encased_large_cogwheel": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:andesite_encased_shaft": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:andesite_funnel": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:andesite_ladder": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:andesite_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:bamboo_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:belt": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:birch_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:black_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:black_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:black_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:black_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:blue_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:blue_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:blue_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:blue_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:bound_cardboard_block": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:brass_bars": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:brass_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"create:brass_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:brass_encased_cogwheel": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:brass_encased_large_cogwheel": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:brass_encased_shaft": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:brass_funnel": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:brass_ladder": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:brass_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:brown_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:brown_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:brown_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:brown_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cardboard_block": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cherry_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:clipboard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:cogwheel": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:copper_bars": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:copper_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:copper_ladder": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:copper_shingle_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:copper_shingle_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:copper_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:copper_tile_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:copper_tile_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:copper_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:copycat_panel": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:copycat_step": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:crimson_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:cut_andesite_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_andesite_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_andesite_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_andesite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_asurine_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_asurine_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_asurine_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_asurine_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_calcite_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_calcite_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_calcite_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_calcite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_crimsite_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_crimsite_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_crimsite_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_crimsite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_deepslate_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_deepslate_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_deepslate_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_deepslate_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_diorite_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_diorite_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_diorite_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_diorite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_dripstone_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_dripstone_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_dripstone_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_dripstone_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_granite_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_granite_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_granite_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_granite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_limestone_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_limestone_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_limestone_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_limestone_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_ochrum_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_ochrum_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_ochrum_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_ochrum_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_scorchia_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_scorchia_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_scorchia_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_scorchia_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_scoria_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_scoria_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_scoria_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_scoria_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_tuff_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_tuff_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_tuff_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_tuff_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_veridium_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_veridium_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_veridium_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cut_veridium_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cyan_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:cyan_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:cyan_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:cyan_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:dark_oak_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:desk_bell": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:display_link": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:experience_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"create:exposed_copper_shingle_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:exposed_copper_shingle_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:exposed_copper_tile_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:exposed_copper_tile_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:factory_gauge": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:flywheel": {
+"mass": 4.0
+},
+"create:framed_glass_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:framed_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:framed_glass_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:gray_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:gray_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:gray_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:gray_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:green_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:green_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:green_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:green_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:hand_crank": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:horizontal_framed_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:industrial_iron_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:jungle_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:large_cogwheel": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:light_blue_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:light_blue_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:light_blue_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:light_blue_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:light_gray_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:light_gray_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:light_gray_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:light_gray_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:lime_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:lime_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:lime_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:lime_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:magenta_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:magenta_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:magenta_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:magenta_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:mangrove_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:nixie_tube": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:oak_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:orange_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:orange_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:orange_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:orange_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:ornate_iron_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:oxidized_copper_shingle_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:oxidized_copper_shingle_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:oxidized_copper_tile_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:oxidized_copper_tile_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:pink_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:pink_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:pink_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:pink_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:piston_extension_pole": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_andesite_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_andesite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_asurine_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_asurine_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_calcite_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_calcite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_crimsite_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_crimsite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_deepslate_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_deepslate_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_diorite_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_diorite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_dripstone_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_dripstone_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_granite_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_granite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_limestone_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_limestone_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_ochrum_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_ochrum_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_scorchia_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_scorchia_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_scoria_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_scoria_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_tuff_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_tuff_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_veridium_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:polished_cut_veridium_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:powered_latch": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:powered_toggle_latch": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:pulley_magnet": {
+"mass": 0.0
+},
+"create:pulse_extender": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:pulse_repeater": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:pulse_timer": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:purple_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:purple_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:purple_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:purple_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:raw_zinc_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"create:red_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:red_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:red_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:red_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:redstone_link": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:rope": {
+"mass": 0.0
+},
+"create:sail_frame": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:shaft": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_andesite_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_andesite_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_asurine_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_asurine_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_calcite_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_calcite_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_crimsite_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_crimsite_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_deepslate_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_deepslate_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_diorite_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_diorite_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_dripstone_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_dripstone_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_granite_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_granite_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_limestone_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_limestone_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_ochrum_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_ochrum_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_scorchia_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_scorchia_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_scoria_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_scoria_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_tuff_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_tuff_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_veridium_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:small_veridium_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:spruce_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:stock_link": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:tiled_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:track": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:train_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:train_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:turntable": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:vertical_framed_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:warped_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:waxed_copper_shingle_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_copper_shingle_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_copper_tile_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_copper_tile_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_exposed_copper_shingle_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_exposed_copper_shingle_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_exposed_copper_tile_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_exposed_copper_tile_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_oxidized_copper_shingle_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_oxidized_copper_shingle_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_oxidized_copper_tile_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_oxidized_copper_tile_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_weathered_copper_shingle_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_weathered_copper_shingle_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_weathered_copper_tile_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:waxed_weathered_copper_tile_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:weathered_copper_shingle_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:weathered_copper_shingle_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:weathered_copper_tile_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:weathered_copper_tile_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:weathered_iron_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:white_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:white_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:white_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:white_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:yellow_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:yellow_seat": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:yellow_table_cloth": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"create:yellow_valve_handle": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"create:zinc_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"createbigcannons:bronze_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"createbigcannons:cast_iron_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"createbigcannons:nethersteel_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"createbigcannons:steel_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"createdeco:andesite_catwalk": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:andesite_catwalk_railing": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:andesite_catwalk_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:andesite_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:andesite_hull": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"createdeco:andesite_mesh_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:andesite_support": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:andesite_support_wedge": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:andesite_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:andesite_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:black_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:blue_andesite_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:blue_brass_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:blue_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:blue_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:blue_copper_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:blue_industrial_iron_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:blue_iron_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:blue_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:blue_zinc_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:brass_catwalk": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:brass_catwalk_railing": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:brass_catwalk_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:brass_coinstack": {
+"mass": 1.0,
+"states": {
+"layers=1": 0.125,
+"layers=2": 0.25,
+"layers=3": 0.375,
+"layers=4": 0.5,
+"layers=5": 0.625,
+"layers=6": 0.75,
+"layers=7": 0.875,
+"layers=8": 1.0
+}
+},
+"createdeco:brass_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:brass_hull": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"createdeco:brass_mesh_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:brass_support": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:brass_support_wedge": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:brass_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:brass_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:brown_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:copper_catwalk": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:copper_catwalk_railing": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:copper_catwalk_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:copper_coinstack": {
+"mass": 1.0,
+"states": {
+"layers=1": 0.125,
+"layers=2": 0.25,
+"layers=3": 0.375,
+"layers=4": 0.5,
+"layers=5": 0.625,
+"layers=6": 0.75,
+"layers=7": 0.875,
+"layers=8": 1.0
+}
+},
+"createdeco:copper_hull": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"createdeco:copper_mesh_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:copper_support": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:copper_support_wedge": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:copper_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:corner_blue_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_blue_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_dean_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_dean_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_dusk_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_dusk_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_pearl_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_pearl_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_red_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_red_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_scarlet_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_scarlet_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_umber_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_umber_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_verdant_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:corner_verdant_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_blue_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_blue_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_dean_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_dean_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_dusk_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_dusk_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_pearl_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_pearl_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_red_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_red_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_scarlet_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_scarlet_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_umber_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_umber_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_verdant_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cracked_verdant_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:cyan_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:dean_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:dean_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:decal_creeper": {
+"mass": 0
+},
+"createdeco:decal_cross": {
+"mass": 0
+},
+"createdeco:decal_down": {
+"mass": 0
+},
+"createdeco:decal_down_left": {
+"mass": 0
+},
+"createdeco:decal_down_right": {
+"mass": 0
+},
+"createdeco:decal_electrical": {
+"mass": 0
+},
+"createdeco:decal_fire": {
+"mass": 0
+},
+"createdeco:decal_fire_diamond": {
+"mass": 0
+},
+"createdeco:decal_flow": {
+"mass": 0
+},
+"createdeco:decal_fluid": {
+"mass": 0
+},
+"createdeco:decal_ice": {
+"mass": 0
+},
+"createdeco:decal_left": {
+"mass": 0
+},
+"createdeco:decal_no_entry": {
+"mass": 0
+},
+"createdeco:decal_radioactive": {
+"mass": 0
+},
+"createdeco:decal_right": {
+"mass": 0
+},
+"createdeco:decal_skull": {
+"mass": 0
+},
+"createdeco:decal_top_left": {
+"mass": 0
+},
+"createdeco:decal_top_right": {
+"mass": 0
+},
+"createdeco:decal_up": {
+"mass": 0
+},
+"createdeco:decal_warning": {
+"mass": 0
+},
+"createdeco:dusk_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:dusk_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:gold_coinstack": {
+"mass": 1.0,
+"states": {
+"layers=1": 0.125,
+"layers=2": 0.25,
+"layers=3": 0.375,
+"layers=4": 0.5,
+"layers=5": 0.625,
+"layers=6": 0.75,
+"layers=7": 0.875,
+"layers=8": 1.0
+}
+},
+"createdeco:gray_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:green_andesite_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:green_brass_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:green_copper_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:green_industrial_iron_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:green_iron_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:green_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:green_zinc_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:industrial_iron_catwalk": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:industrial_iron_catwalk_railing": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:industrial_iron_catwalk_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:industrial_iron_coinstack": {
+"mass": 1.0,
+"states": {
+"layers=1": 0.125,
+"layers=2": 0.25,
+"layers=3": 0.375,
+"layers=4": 0.5,
+"layers=5": 0.625,
+"layers=6": 0.75,
+"layers=7": 0.875,
+"layers=8": 1.0
+}
+},
+"createdeco:industrial_iron_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:industrial_iron_hull": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"createdeco:industrial_iron_ladder": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:industrial_iron_mesh_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:industrial_iron_support": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:industrial_iron_support_wedge": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:industrial_iron_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:industrial_iron_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:iron_catwalk": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:iron_catwalk_railing": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:iron_catwalk_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:iron_coinstack": {
+"mass": 1.0,
+"states": {
+"layers=1": 0.125,
+"layers=2": 0.25,
+"layers=3": 0.375,
+"layers=4": 0.5,
+"layers=5": 0.625,
+"layers=6": 0.75,
+"layers=7": 0.875,
+"layers=8": 1.0
+}
+},
+"createdeco:iron_hull": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"createdeco:iron_ladder": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:iron_mesh_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:iron_support": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:iron_support_wedge": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:iron_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:light_blue_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:light_gray_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:lime_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:locked_andesite_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:locked_brass_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:locked_copper_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:locked_industrial_iron_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:locked_zinc_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:long_blue_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_blue_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_dean_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_dean_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_dusk_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_dusk_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_pearl_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_pearl_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_red_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_red_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_scarlet_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_scarlet_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_umber_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_umber_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_verdant_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:long_verdant_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:magenta_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:mossy_blue_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_blue_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_dean_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_dean_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_dusk_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_dusk_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_pearl_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_pearl_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_red_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_red_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_scarlet_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_scarlet_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_umber_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_umber_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_verdant_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:mossy_verdant_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:netherite_coinstack": {
+"mass": 1.0,
+"states": {
+"layers=1": 0.125,
+"layers=2": 0.25,
+"layers=3": 0.375,
+"layers=4": 0.5,
+"layers=5": 0.625,
+"layers=6": 0.75,
+"layers=7": 0.875,
+"layers=8": 1.0
+}
+},
+"createdeco:orange_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:pearl_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:pearl_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:pink_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:purple_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:red_andesite_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:red_brass_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:red_copper_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:red_industrial_iron_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:red_iron_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:red_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:red_zinc_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:scarlet_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:scarlet_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_blue_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_blue_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_dean_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_dean_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_dusk_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_dusk_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_pearl_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_pearl_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_red_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_red_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_scarlet_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_scarlet_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_umber_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_umber_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_verdant_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:short_verdant_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_blue_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_blue_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_dean_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_dean_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_dusk_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_dusk_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_pearl_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_pearl_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_red_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_red_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_scarlet_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_scarlet_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_umber_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_umber_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_verdant_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:tiled_verdant_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:umber_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:umber_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:verdant_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:verdant_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:yellow_andesite_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:yellow_brass_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:yellow_copper_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:yellow_industrial_iron_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:yellow_iron_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:yellow_placard": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:yellow_zinc_lamp": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:zinc_catwalk": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:zinc_catwalk_railing": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:zinc_catwalk_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:zinc_coinstack": {
+"mass": 1.0,
+"states": {
+"layers=1": 0.125,
+"layers=2": 0.25,
+"layers=3": 0.375,
+"layers=4": 0.5,
+"layers=5": 0.625,
+"layers=6": 0.75,
+"layers=7": 0.875,
+"layers=8": 1.0
+}
+},
+"createdeco:zinc_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:zinc_hull": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"createdeco:zinc_ladder": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:zinc_mesh_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:zinc_support": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"createdeco:zinc_support_wedge": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:zinc_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createdeco:zinc_window_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"createthrusters:acc_display": {
+"mass": 0.05
+},
+"createthrusters:acc_display_block": {
+"mass": 0.25
+},
+"createthrusters:acc_display_half_panel": {
+"mass": 0.025
+},
+"createthrusters:acc_display_panel": {
+"mass": 0.05
+},
+"createthrusters:acc_display_slab": {
+"mass": 0.125
+},
+"createthrusters:advanced_contraption_controller": {
+"mass": 0.001
+},
+"createthrusters:advanced_navigation_table": {
+"mass": 0.25
+},
+"createthrusters:aileron_bearing": {
+"mass": 0.5
+},
+"createthrusters:aileron_bearing_link": {
+"mass": 0.25
+},
+"createthrusters:alternator": {
+"mass": 1.0
+},
+"createthrusters:analogue_contraption_controller": {
+"mass": 0.5
+},
+"createthrusters:analogue_joystick": {
+"mass": 0.001
+},
+"createthrusters:andesite_cable": {
+"mass": 0.3
+},
+"createthrusters:bi_directional_gearshift": {
+"mass": 0.5
+},
+"createthrusters:bidirectional_gearbox": {
+"mass": 0.5
+},
+"createthrusters:blackstone_alloy_block": {
+"mass": 1.0
+},
+"createthrusters:blackstone_casing": {
+"mass": 0.5
+},
+"createthrusters:blackstone_encased_cogwheel": {
+"mass": 0.5
+},
+"createthrusters:blackstone_encased_large_cogwheel": {
+"mass": 1.0
+},
+"createthrusters:blackstone_encased_shaft": {
+"mass": 0.5
+},
+"createthrusters:blackstone_pipe": {
+"mass": 0.5
+},
+"createthrusters:camera": {
+"mass": 0.01
+},
+"createthrusters:celebration_thruster": {
+"mass": 1.0
+},
+"createthrusters:claw": {
+"mass": 0.5
+},
+"createthrusters:contraption_network_linker_plane": {
+"mass": 0.0
+},
+"createthrusters:copycat_double_button": {
+"mass": 0.005
+},
+"createthrusters:creative_rcs_thruster": {
+"mass": 0.5
+},
+"createthrusters:diagnostic_tablet": {
+"mass": 0.001
+},
+"createthrusters:double_button": {
+"mass": 0.005
+},
+"createthrusters:entity_launcher_anchor": {
+"mass": 0.01
+},
+"createthrusters:fuel_oxidizer": {
+"mass": 1.0
+},
+"createthrusters:gyroscope_link": {
+"mass": 0.5
+},
+"createthrusters:industrial_motor": {
+"mass": 1.0
+},
+"createthrusters:large_ratchet_cogwheel": {
+"mass": 0.001
+},
+"createthrusters:launcher_endpoint": {
+"mass": 0.0
+},
+"createthrusters:physics_gantry_belt_wheel": {
+"mass": 0.001
+},
+"createthrusters:physics_gantry_carriage": {
+"mass": 1.0
+},
+"createthrusters:physics_gantry_shaft": {
+"mass": 0.5
+},
+"createthrusters:physics_staff_anchor": {
+"mass": 0.25
+},
+"createthrusters:plume_light": {
+"mass": 0.0
+},
+"createthrusters:powered_zipline": {
+"mass": 0.5
+},
+"createthrusters:ratchet_cogwheel": {
+"mass": 0.001
+},
+"createthrusters:rcs_thruster": {
+"mass": 0.5
+},
+"createthrusters:rope_knot": {
+"mass": 0.01
+},
+"createthrusters:scissor_piston": {
+"mass": 1.0
+},
+"createthrusters:scissor_piston_arm": {
+"mass": 0.05
+},
+"createthrusters:scissor_piston_link": {
+"mass": 0.25
+},
+"createthrusters:ship_control_module": {
+"mass": 0.001
+},
+"createthrusters:ship_coupler": {
+"mass": 0.001
+},
+"createthrusters:ship_dock": {
+"mass": 1.0
+},
+"createthrusters:shipping_manifest": {
+"mass": 0.001
+},
+"createthrusters:smart_battery": {
+"mass": 1.0
+},
+"createthrusters:smart_tank": {
+"mass": 1.0
+},
+"createthrusters:smart_vault": {
+"mass": 1.0
+},
+"createthrusters:thruster": {
+"mass": 1.0
+},
+"createthrusters:thruster_bearing": {
+"mass": 0.5
+},
+"createthrusters:thruster_bearing_link": {
+"mass": 0.25
+},
+"createthrusters:universal_display_adapter": {
+"mass": 0.01
+},
+"createthrusters:variable_transmission": {
+"mass": 0.5
+},
+"createthrusters:vector_bearing": {
+"mass": 0.5
+},
+"createthrusters:vector_bearing_link": {
+"mass": 0.25
+},
+"createthrusters:worker_pod": {
+"mass": 1.0
+},
+"createthrusters:world_hologram_projector": {
+"mass": 0.01
+},
+"decorative_blocks:bar_panel": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"decorative_blocks:chain": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"decorative_blocks:lattice": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"farmersdelight:cooking_pot": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"farmersdelight:cutting_board": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"farmersdelight:skillet": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:acacia_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:acacia_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:acacia_fence_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:acacia_leaves": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:acacia_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:acacia_planks": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:acacia_sapling": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:acacia_slab": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:acacia_stairs": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:acacia_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:acacia_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:amethyst_cluster": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:andesite": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:andesite_slab": {
+"mass": 1.0,
+"states": {
+"type=double": 2.0
+}
+},
+"minecraft:andesite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:anvil": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:azalea": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:azalea_leaves": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:bamboo": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:bamboo_block": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:bamboo_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:bamboo_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:bamboo_fence_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:bamboo_mosaic_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:bamboo_mosaic_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:bamboo_planks": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:bamboo_slab": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:bamboo_stairs": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:bamboo_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:barrel": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:basalt": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:bedrock": {
+"mass": 1000.0
+},
+"minecraft:big_dripleaf": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:birch_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:birch_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:birch_fence_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:birch_leaves": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:birch_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:birch_planks": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:birch_sapling": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:birch_slab": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:birch_stairs": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:birch_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:birch_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:black_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:black_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:black_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:black_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:blackstone": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:blackstone_slab": {
+"mass": 1.0,
+"states": {
+"type=double": 2.0
+}
+},
+"minecraft:blackstone_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:blue_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:blue_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:blue_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:blue_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:brown_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:brown_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:brown_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:brown_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:chain": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:cherry_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:cherry_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:cherry_fence_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:cherry_leaves": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:cherry_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:cherry_planks": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:cherry_sapling": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:cherry_slab": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:cherry_stairs": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:cherry_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:cherry_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:chest": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:chipped_anvil": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:coal_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:cobbled_deepslate": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:cobbled_deepslate_slab": {
+"mass": 1.0,
+"states": {
+"type=double": 2.0
+}
+},
+"minecraft:cobbled_deepslate_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:cobblestone": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:cobblestone_slab": {
+"mass": 1.0,
+"states": {
+"type=double": 2.0
+}
+},
+"minecraft:cobblestone_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:cocoa": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:comparator": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:copper_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:copper_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:crimson_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:crimson_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:crimson_fence_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:crimson_hyphae": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:crimson_planks": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:crimson_slab": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:crimson_stairs": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:crimson_stem": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:crimson_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:crying_obsidian": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:cut_copper_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:cut_copper_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:cut_red_sandstone_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:cut_sandstone_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:cyan_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:cyan_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:cyan_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:cyan_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:damaged_anvil": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:dark_oak_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:dark_oak_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:dark_oak_fence_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:dark_oak_leaves": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:dark_oak_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:dark_oak_planks": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:dark_oak_sapling": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:dark_oak_slab": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:dark_oak_stairs": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:dark_oak_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:dark_oak_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:dark_prismarine_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:dark_prismarine_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:deepslate": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:deepslate_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:deepslate_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:deepslate_tile_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:deepslate_tile_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:diamond_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:diorite": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:diorite_slab": {
+"mass": 1.0,
+"states": {
+"type=double": 2.0
+}
+},
+"minecraft:diorite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:dried_kelp_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:emerald_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:end_rod": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:end_stone_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:end_stone_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:exposed_copper_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:exposed_copper_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:exposed_cut_copper_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:exposed_cut_copper_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:flower_pot": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:flowering_azalea": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:flowering_azalea_leaves": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:gold_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:granite": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:granite_slab": {
+"mass": 1.0,
+"states": {
+"type=double": 2.0
+}
+},
+"minecraft:granite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:gray_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:gray_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:gray_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:gray_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:green_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:green_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:green_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:green_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:hay_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:heavy_core": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:infested_cobblestone": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:iron_bars": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:iron_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:iron_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:iron_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:jungle_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:jungle_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:jungle_fence_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:jungle_leaves": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:jungle_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:jungle_planks": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:jungle_sapling": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:jungle_slab": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:jungle_stairs": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:jungle_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:jungle_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:ladder": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:lantern": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:lapis_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:light_blue_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:light_blue_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:light_blue_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:light_blue_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:light_gray_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:light_gray_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:light_gray_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:light_gray_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:lightning_rod": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:lily_pad": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:lime_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:lime_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:lime_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:lime_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:magenta_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:magenta_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:magenta_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:magenta_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:mangrove_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:mangrove_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:mangrove_fence_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:mangrove_leaves": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:mangrove_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:mangrove_planks": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:mangrove_propagule": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:mangrove_slab": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:mangrove_stairs": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:mangrove_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:mangrove_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:moss_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:mossy_cobblestone": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:mossy_cobblestone_slab": {
+"mass": 1.0,
+"states": {
+"type=double": 2.0
+}
+},
+"minecraft:mossy_cobblestone_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:mossy_stone_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:mossy_stone_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:mud_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:mud_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:nether_brick_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:nether_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:nether_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:netherite_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:oak_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:oak_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:oak_fence_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:oak_leaves": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:oak_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:oak_planks": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:oak_sapling": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:oak_slab": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:oak_stairs": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:oak_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:oak_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:obsidian": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:orange_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:orange_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:orange_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:orange_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:oxidized_copper_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:oxidized_copper_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:oxidized_cut_copper_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:oxidized_cut_copper_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:petrified_oak_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:pink_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:pink_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:pink_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:pink_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:piston": {
+"mass": 1.0,
+"states": {
+"extended=true": 0.5
+}
+},
+"minecraft:piston_head": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_andesite_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_andesite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_basalt": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:polished_blackstone_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_blackstone_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_blackstone_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_blackstone_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_deepslate_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_deepslate_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_diorite_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_diorite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_granite_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_granite_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_tuff_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:polished_tuff_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:prismarine_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:prismarine_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:prismarine_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:prismarine_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:purple_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:purple_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:purple_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:purple_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:purpur_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:purpur_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:quartz_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:quartz_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:raw_copper_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:raw_gold_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:raw_iron_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:red_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:red_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:red_nether_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:red_nether_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:red_sandstone_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:red_sandstone_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:red_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:red_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:redstone_block": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"minecraft:repeater": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:sandstone_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:sandstone_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:sea_pickle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:smooth_basalt": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:smooth_quartz_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:smooth_quartz_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:smooth_red_sandstone_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:smooth_red_sandstone_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:smooth_sandstone_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:smooth_sandstone_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:smooth_stone_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:snow": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:soul_lantern": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:spruce_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:spruce_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:spruce_fence_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:spruce_leaves": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:spruce_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:spruce_planks": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:spruce_sapling": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:spruce_slab": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:spruce_stairs": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:spruce_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:spruce_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:sticky_piston": {
+"mass": 1.0,
+"states": {
+"extended=true": 0.5
+}
+},
+"minecraft:stone": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:stone_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stone_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stone_slab": {
+"mass": 1.0,
+"states": {
+"type=double": 2.0
+}
+},
+"minecraft:stone_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_acacia_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_acacia_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_bamboo_block": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_birch_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_birch_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_cherry_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_cherry_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_crimson_hyphae": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_crimson_stem": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_dark_oak_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_dark_oak_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_jungle_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_jungle_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_mangrove_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_mangrove_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_oak_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_oak_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_spruce_log": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_spruce_wood": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_warped_hyphae": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:stripped_warped_stem": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:trapped_chest": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:tuff": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"minecraft:tuff_brick_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:tuff_brick_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:tuff_slab": {
+"mass": 1.0,
+"states": {
+"type=double": 2.0
+}
+},
+"minecraft:tuff_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:turtle_egg": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:warped_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:warped_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:warped_fence_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:warped_hyphae": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:warped_planks": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:warped_slab": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:warped_stairs": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:warped_stem": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:warped_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:waxed_copper_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:waxed_copper_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:waxed_cut_copper_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:waxed_cut_copper_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:waxed_exposed_copper_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:waxed_exposed_copper_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:waxed_exposed_cut_copper_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:waxed_exposed_cut_copper_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:waxed_oxidized_copper_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:waxed_oxidized_copper_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:waxed_oxidized_cut_copper_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:waxed_oxidized_cut_copper_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:waxed_weathered_copper_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:waxed_weathered_copper_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:waxed_weathered_cut_copper_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:waxed_weathered_cut_copper_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:weathered_copper_door": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:weathered_copper_trapdoor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:weathered_cut_copper_slab": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:weathered_cut_copper_stairs": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"minecraft:white_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:white_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:white_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:white_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:yellow_candle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:yellow_carpet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:yellow_stained_glass_pane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"minecraft:yellow_wool": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"nomansland:spike_trap": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"nomansland:tap": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"nomansland:warding_effigy": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"offroad:rockcutting_wheel": {
+"mass": 4.0,
+"states": {
+"type=double": 8.0
+}
+},
+"offroad:wheel_mount": {
+"mass": 2.0,
+"states": {
+"type=double": 4.0
+}
+},
+"quark:feeding_trough": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"quark:gold_bars": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"quark:grate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"quark:iron_rod": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"quark:paper_lantern": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"quark:paper_lantern_sakura": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"quark:paper_wall": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"quark:paper_wall_big": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"quark:paper_wall_sakura": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:black_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:black_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:black_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:blue_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:blue_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:blue_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:brown_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:brown_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:brown_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:copper_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:cyan_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:cyan_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:cyan_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:directional_linked_receiver": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:docking_connector": {
+"mass": 1.0,
+"states": {
+"extended=true": 0.5
+}
+},
+"simulated:gray_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:gray_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:gray_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:green_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:green_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:green_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:iron_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:light_blue_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:light_blue_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:light_blue_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:light_gray_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:light_gray_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:light_gray_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:lime_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:lime_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:lime_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:magenta_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:magenta_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:magenta_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:modulating_linked_receiver": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:orange_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:orange_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:orange_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:paired_docking_connector": {
+"mass": 0.5
+},
+"simulated:pink_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:pink_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:pink_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:purple_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:purple_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:purple_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:red_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:red_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:red_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:redstone_accumulator": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:redstone_inductor": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:rope_connector": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:spring": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"simulated:steering_wheel": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"simulated:swivel_bearing": {
+"mass": 1.0,
+"states": {
+"assembled=true": 0.75
+}
+},
+"simulated:swivel_bearing_link_block": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:white_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:white_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:white_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:yellow_handle": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:yellow_nameplate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"simulated:yellow_symmetric_sail": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"supplementaries:bamboo_spikes": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"supplementaries:blackboard": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"supplementaries:blaze_rod": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"supplementaries:crystal_display": {
+"mass": 0.5,
+"states": {
+"type=double": 1.0
+}
+},
+"supplementaries:doormat": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"supplementaries:flower_box": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"supplementaries:goblet": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"supplementaries:gold_bars": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"supplementaries:gold_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"supplementaries:hourglass": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"supplementaries:iron_gate": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"supplementaries:jar": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"supplementaries:stick": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"supplementaries:wicker_fence": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+},
+"supplementaries:wind_vane": {
+"mass": 0.25,
+"states": {
+"type=double": 0.5
+}
+}
+}
+}
