@@ -37,7 +37,7 @@ local function thrustSign(i) return V.sign(hwst.rsc[i]) * hwst.hand[i] end
 local sim
 sim = FS.new{srcdir = SRCDIR, model = model, elZero = {0, 0}, pos = HOME, q = NOSE_UP,
              capacity = 7 * ENGINE_SU, ground = 40,
-             truthParams = FLAG.weaksails and {kA = 0.6} or nil,    -- in game the sails gave ~0.64x the mod's numbers
+             truthParams = FLAG.kA25 and {kA = 0.25} or FLAG.weaksails and {kA = 0.6} or nil,    -- in game the sails gave ~0.64x the mod's numbers
              elevRpm = function(i, err) return sim.cmd.erpm and sim.cmd.erpm[i] or 0 end}   -- same tick as the props
 
 local function simCmd()
@@ -121,7 +121,7 @@ CC.files["drone.cfg"] = textutils.serialise({
     elevons = {{motor = "rsc_3", spring = "spring_1", bearing = "bearing_1", relay = "relay_3", sign = 1},
                {motor = "rsc_4", spring = "spring_2", bearing = "bearing_2", relay = "relay_4", sign = 1}},
     connector = "connector_0", connRelay = "relay_c", sensors = {}, gyroTilt = FLAG.cfgtilt and -1 or nil,
-    wingFlight = FLAG.wing or nil,
+    wingFlight = FLAG.wing or nil, params = FLAG.kA25 and {kA = 0.25} or nil,
     nav = FLAG.v25 and {vCruise = 25} or FLAG.v22 and {vCruise = 22} or FLAG.vmax and {vCruise = 60} or FLAG.fast and {vCruise = 30} or FLAG.mid and {vCruise = 20} or nil,
     ctl = (function()
         local c = {}
@@ -262,7 +262,7 @@ CC.tick = function(T)
     if phase == "orbit" and N.mode == "ORBIT" and not marks.orbitT then mark("orbiting") marks.orbitT = T end
     if phase == "orbit" and marks.orbitT and T > marks.orbitT + 10 then cmd("hold") phase = "orbitdone" marks.odT = T end
     if phase == "orbitdone" and T > marks.odT + 8 then marks.arrT = T - 2 phase = "arrived2" end
-    if phase == "arrived2" then sim.capacity = 3 * ENGINE_SU mark("4 engines out") phase = "lowpower" marks.lpT = T end
+    if phase == "arrived2" then sim.capacity = math.max(3, (tonumber(require("model").engines) or 7) - 4) * ENGINE_SU mark("4 engines out") phase = "lowpower" marks.lpT = T end
     if phase == "lowpower" and T > marks.lpT + 4 then hwst.coal = 3 mark("fuel drained") phase = "lowfuel" end
     if phase == "lowfuel" and N.after == "DOCKHOLD" then mark("rth") phase = "rth" end
     if phase == "rth" and N.mode == "DOCKHOLD" and N.ready then

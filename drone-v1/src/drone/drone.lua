@@ -382,8 +382,8 @@ local function controlTick()
     -- way to go (nav turns it there), so pitching over brings the lift side (dorsal) up.
     -- Checked below wing speed only: once wing-borne the dorsal faces up, not backwards.
     local lineUp = false
-    local wing = ref and ref.vcmd and D.cfg and D.cfg.wingFlight
-    local sh = math.sqrt(s.v[1] ^ 2 + s.v[3] ^ 2)                -- horizontal: a climb isn't wing speed
+    local wing = s and ref and ref.vcmd and D.cfg and D.cfg.wingFlight   -- s nil: no pose (not assembled)
+    local sh = s and math.sqrt(s.v[1] ^ 2 + s.v[3] ^ 2) or 0      -- horizontal: a climb isn't wing speed
     local wantBelly = wing and ref.belly
     if wing and ref.belly and not D.wingGo then
         -- turning in a hover (about the nose) is slow (~5 deg/s in the sim): ask for at most
