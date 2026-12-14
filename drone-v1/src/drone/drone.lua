@@ -630,11 +630,12 @@ local function controlLoop()
                 parallel.waitForAll(table.unpack((function() local f = {} for _, j in ipairs(hw.jobs()) do f[#f + 1] = function() pcall(j) end end f[#f + 1] = function() sleep(0.05) end return f end)())) end end
             local blog = function(fmt, ...) local t = string.format(fmt, ...) ev("BENCH", "%s", t) bw.note(t) say("%s", t) end
             hw.armed = true
-            local okb, res = pcall(what == "elevons" and SID.benchElevons or SID.benchProps, hw, step, blog)
+            local okb, res = pcall(what == "elevons" and SID.benchElevons or what == "springs" and SID.benchSprings or SID.benchProps, hw, step, blog)
             hw.safe()
             if okb and res then
                 if res.props then for i, r in pairs(res.props) do D.cfg.props[i].sign = r.sign end end
                 if res.elevons then for i, r in pairs(res.elevons) do D.cfg.elevons[i].sign = r.sign end end
+                if res.springs then for i, sp in pairs(res.springs) do D.cfg.elevons[i].spring = sp end blog("BENCH springs saved: elevon 1 %s, elevon 2 %s", res.springs[1], res.springs[2]) end
                 saveCfg()
             else blog("bench failed: %s", tostring(res)) end
             bw.close()

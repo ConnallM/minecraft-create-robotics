@@ -193,4 +193,62 @@ function L.benchElevons(hw, step, log)
     return res
 end
 
+-- which torsion spring drives which elevon (setup never paired them, so the limits stayed 0
+-- and the elevons never moved in flight). This asks the springs: all springs
+-- open, ONE elevon motor turning at a time - the spring that reports isRunning is that elevon's.
+-- (getAngle does read the angle: it read 0 because the unpaired springs sat at limit 0.)
+-- Also logs the raw bearing readings (what getAngle / other getters actually return).
+function L.benchSprings(hw, step, log)
+    local res = {springs = {}}
+    local springs, seen = {}, {}
+    for _, sp in ipairs(hw.found.spring or {}) do if not seen[sp] then seen[sp] = true springs[#springs + 1] = sp end end
+    local els = hw.cfg.elevons or {}
+    local function setLim(l) for _, sp in ipairs(springs) do pcall(hw.p(sp).setLimit, l) end end
+    local function spinOne(i, rpm)
+        local m = els[i] and hw.p(els[i].motor)
+        local r = rpm * ((els[i] and els[i].sign) or 1)
+        if m and m.setGeneratedSpeed then pcall(m.setGeneratedSpeed, r)
+        elseif m and m.setTargetSpeed then pcall(m.setTargetSpeed, r) end
+    end
+    local function raw(i)
+        local b = els[i] and hw.p(els[i].bearing)
+        if not b then return "missing" end
+        local out = {}
+        for _, f in ipairs({"getAngle", "getRotationSpeed", "getSpeed", "isAssembled"}) do
+            if b[f] then local ok, v = pcall(b[f]) out[#out + 1] = f .. "=" .. tostring(ok and v or "err") end
+        end
+        return table.concat(out, " ")
+    end
+    setLim(45)
+    for i = 1, 2 do
+        step(0.5)
+        local hits = {}
+        spinOne(i, 24)
+        for k = 1, 12 do
+            step(0.1)
+            for _, sp in ipairs(springs) do
+                local ok, r = pcall(hw.p(sp).isRunning)
+                if ok and r then hits[sp] = (hits[sp] or 0) + 1 end
+            end
+            if k == 6 then log("BENCH elevon %d turning: bearing %s", i, raw(i)) end
+        end
+        spinOne(i, 0)
+        local list, who = {}, nil
+        for _, sp in ipairs(springs) do
+            list[#list + 1] = string.format("%s %d/12", sp, hits[sp] or 0)
+            if (hits[sp] or 0) >= 1 then who = (who == nil) and sp or false end   -- a spring turns only until it reaches its limit
+        end
+        log("BENCH elevon %d motor only: springs running %s -> %s", i, table.concat(list, ", "),
+            who and who or (who == false and "more than one" or "none"))
+        if who then res.springs[i] = who end
+        step(1.5)
+    end
+    setLim(0)
+    if not (res.springs[1] and res.springs[2]) or res.springs[1] == res.springs[2] then
+        log("BENCH springs: not a clean pair (%s / %s) - nothing saved", tostring(res.springs[1]), tostring(res.springs[2]))
+        res.springs = nil
+    end
+    return res
+end
+
 return L
