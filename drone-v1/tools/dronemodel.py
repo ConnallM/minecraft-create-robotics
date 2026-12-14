@@ -287,15 +287,17 @@ def main():
     # -1.75 fails the cruise turn) and on the prop thrust line (+-0.1), or pitch authority runs
     # out in a hover and the cruise turns diverge. Block masses here are guesses (unknown
     # blocks = 1.0, e.g. CC cables): the drone's `balance` command measures the real COM.
+    # Since the fins (v17+) and real block masses (sable_mass.json): v16 at 0.0 and v17 at 0.25
+    # behind pitched and rocked at speed in flight; v19 at 0.16 ahead passes the sim. Aim 0.1-0.2 ahead.
     if lift and props:
         cx = sum(s["pos"][0] for s in wing if s["kind"] == "wind") / lift
         py = sum(p["hub"][1] for p in props) / len(props)
         dx, dy = comRel[0] - cx, comRel[1] - py
         print(f"balance: COM x {comRel[0]:+.2f} vs lifting-sail centroid {cx:+.2f} ({dx:+.2f}); "
               f"COM y {comRel[1]:+.2f} vs prop axles {py:+.2f} ({dy:+.2f})")
-        if dx > 0.05 or dx < -0.25:
+        if dx > 0.3 or dx < 0.05:
             W.append(f"COM is {abs(dx):.2f} blocks {'ahead of' if dx > 0 else 'behind'} the lifting sails' centroid "
-                     f"(x {cx:+.2f}); move weight {'aft' if dx > 0 else 'forward'} (sim: pass from 0 to 0.2 behind it)")
+                     f"(x {cx:+.2f}); move weight {'aft' if dx > 0 else 'forward'} (aim 0.1-0.2 ahead of it)")
         if abs(dy) > 0.1:
             W.append(f"COM is {abs(dy):.2f} blocks {'above' if dy > 0 else 'below'} the prop thrust line "
                      f"(y {py:+.2f}); thrust then pitches the drone and uses up the gyro tilt (need +-0.1)")
