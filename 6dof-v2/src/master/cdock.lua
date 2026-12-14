@@ -424,6 +424,87 @@ function M.release()
 end
 
 -- ---------- the dock loop ----------
+-- ---------- planning a dock ahead (the drone station: dockplan) ----------
+-- tr = where the ship's connector WILL be (beacon fields x,y,z, dx,dy,dz, ux,uy,uz).
+-- Finds the nearest connector position to it, within 3 blocks, that the arm can reach
+-- AND glide straight in to (the same position first, unless opts.avoid - a docking
+-- there just failed). opts.pre: then move the arm to its approach pose for it now, so
+-- the dock starts gliding as soon as the ship holds still there.
+-- Returns {ok, x, y, z, moved (blocks), msg}.
+local function offsetsAround(tr, avoid)
+    local n = unit({tr.dx, tr.dy, tr.dz}) or {1, 0, 0}
+    local up = {0, 1, 0}
+    local l = unit(cross(up, n)) or {0, 0, 1}
+    local u = cross(n, l)
+    local list = {}
+    for a = -2, 3 do for b = -2, 2 do for c = -2, 2 do
+        local d = math.sqrt(a * a + b * b + c * c)
+        if d <= 3.01 and not (avoid and d < 0.5) then
+            -- toward the arm (+n) and up first among equals: away from the ground and the hull
+            list[#list + 1] = {d = d - 0.01 * a - 0.005 * b, v = add(add(mul(n, a), mul(u, b)), mul(l, c)), len = d}
+        end
+    end end end
+    table.sort(list, function(x, y) return x.d < y.d end)
+    return list
+end
+local function sideInfo()
+    rednet.broadcast({}, C.P .. "dockinfo")
+    local _, info = rednet.receive(C.P .. "dockinfo_r", 1.5)
+    if type(info) == "table" and info.side and M.SIDE_VEC[info.side] then face = M.SIDE_VEC[info.side] return info.side end
+    return nil
+end
+function M.plan(tr, opts)
+    opts = opts or {}
+    if not sideInfo() then return {ok = false, msg = "the arm's end computer didn't say where its connector is"} end
+    if opts.pre and not C.isPowered() and not C.powerOn() then return {ok = false, msg = "no master power"} end
+    if C.isPowered() then C.sync(1) end
+    local qs = {}
+    for j = 1, 6 do qs[j] = (C.angles and C.angles[j]) or 0 end
+    addConnector()
+    local found, tried = nil, 0
+    local ok, err = pcall(function()
+        for _, o in ipairs(offsetsAround(tr, opts.avoid)) do
+            if tried >= (opts.max or 40) then break end
+            local t2 = {}
+            for k, v in pairs(tr) do t2[k] = v end
+            t2.x, t2.y, t2.z = tr.x + o.v[1], tr.y + o.v[2], tr.z + o.v[3]
+            M.wasShort = false
+            local q0, short = dockPose(t2, 0, qs)              -- cheap reach test first
+            if q0 and not short then
+                tried = tried + 1
+                local qa = M.glideBranch(t2, 0, M.STAGE, qs)
+                if qa then found = {tr = t2, q = qa, off = o} return end
+            end
+        end
+    end)
+    if not ok then removeConnector() return {ok = false, msg = "planning failed: " .. tostring(err)} end
+    if not found then
+        removeConnector()
+        return {ok = false, msg = string.format("nowhere within 3 blocks the arm can reach and glide in to (%d reachable tried)", tried)}
+    end
+    local t2 = found.tr
+    local res = {ok = true, x = t2.x, y = t2.y, z = t2.z, moved = found.off.len,
+        msg = found.off.len < 0.5 and "ok there"
+            or string.format("move %.2f %.2f %.2f", t2.x, t2.y, t2.z)}
+    C.LOG("DOCK plan %s (%d tried)%s", res.msg, tried, opts.pre and " - moving to the approach pose" or "")
+    if opts.pre then
+        local qApp = dockPose(t2, M.STAGE + M.APPROACH, found.q) or found.q
+        unwrapNear(qApp, qs)
+        local legs = C.planLegs(qs, qApp, {})
+        local moved = legs ~= nil
+        if legs then
+            for _, l in ipairs(legs) do
+                local r = C.move({l[1], l[2], l[3], l[4], l[5], l[6]}, {checked = true})
+                if not C.isPowered() or not r or next(r) == nil then moved = false break end
+            end
+        end
+        if moved then M.prePlan = {id = tr.id, q = found.q, t = os.clock()}
+        else res.msg = res.msg .. " (couldn't move to the approach pose ahead - will from where it is)" end
+    end
+    removeConnector()
+    return res
+end
+
 function M.dock(target, gap, opts)
     gap = gap or 0
     opts = opts or {}

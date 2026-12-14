@@ -84,6 +84,20 @@ local function hdist(a, b) local dx, dz = b[1] - a[1], b[3] - a[3] return math.s
 local function compassOf(v) return (math.deg(math.atan2(v[1], -v[3])) + 360) % 360 end
 local function compassVec(deg) local r = math.rad(deg) return {math.sin(r), 0, -math.cos(r)} end
 
+-- Where to dock: the saved dock point, or one the arm asked for (dockat: the arm
+-- couldn't reach the saved one, or a docking there failed). nil = none set.
+N.dockAt = nil
+function N.dockPoint()
+    if N.dockAt then return N.dockAt end
+    return N.cfg.home and N.cfg.home.dock
+end
+-- the belly connector's world pose when hovering at the dock point (from setdock), or nil
+function N.dockConn()
+    local h, d = N.cfg.home, N.dockPoint()
+    if not (h and d and h.connOff and h.connDir) then return nil end
+    return V.add(d, h.connOff), h.connDir
+end
+
 -- ------------------------------------------------------------------ commands
 -- returns ok, message
 function N.command(c, s)
@@ -121,7 +135,7 @@ function N.command(c, s)
         return true, string.format("going to %.0f %s %.0f", c.x, c.y and string.format("%.0f", c.y) or "auto", c.z)
     end
     if cmd == "rth" or cmd == "home" or cmd == "abort" or cmd == "dock" then
-        local d = N.cfg.home and N.cfg.home.dock
+        local d = N.dockPoint()
         if not d then return false, "no dock point set (setdock)" end
         if N.mode == "DOCKED" then return false, "already docked" end
         if N.mode == "PARKED" then return false, "parked, not flying (dock it: station 'dock')" end
@@ -151,8 +165,24 @@ function N.command(c, s)
         N.cfg.home = N.cfg.home or {}
         N.cfg.home.dock = c.x and {c.x, c.y, c.z} or V.copy(here)
         N.cfg.home.belly = c.belly or s.belly
+        -- where the belly connector is from here (the arm plans its dock from it); kept from
+        -- the last setdock when the point is typed in
+        if c.connP and not c.x then
+            N.cfg.home.connOff = V.sub(c.connP, N.cfg.home.dock)
+            N.cfg.home.connDir = V.copy(c.connD)
+        end
+        N.dockAt = nil
         return true, string.format("dock point %.1f %.1f %.1f belly %.0f", N.cfg.home.dock[1], N.cfg.home.dock[2],
             N.cfg.home.dock[3], N.cfg.home.belly), "save"
+    end
+    if cmd == "dockat" then
+        -- dock with the belly connector at x y z (the arm's choice) instead; "dockat home" = the saved point
+        local h = N.cfg.home
+        if c.home or not c.x then N.dockAt = nil return true, "docking at the saved dock point" end
+        if not (h and h.connOff) then return false, "no connector offset: setdock while docked first" end
+        N.dockAt = {c.x - h.connOff[1], c.y - h.connOff[2], c.z - h.connOff[3]}
+        return true, string.format("docking with the connector at %.1f %.1f %.1f (hover %.1f %.1f %.1f)", c.x, c.y, c.z,
+            N.dockAt[1], N.dockAt[2], N.dockAt[3])
     end
     if cmd == "docked" then
         if not N.connected then return false, "the connector isn't latched - not docked" end
@@ -238,15 +268,16 @@ function N.step(s, sens, hwS, rpmHover)
 
     -- failsafe: lost the station while flying
     local flying = (m == "LAUNCH" or m == "HOLD" or m == "GOTO" or m == "ORBIT" or m == "DESCEND")
-    if flying and N.linkAge and N.linkAge > P.linkLost and N.after ~= "DOCKHOLD" and N.cfg.home and N.cfg.home.dock then
+    if flying and N.linkAge and N.linkAge > P.linkLost and N.after ~= "DOCKHOLD" and N.dockPoint() then
         log("FAILSAFE", "station silent %.0fs - returning", N.linkAge)
         N.command({cmd = "rth"}, s)
         m = N.mode
     end
     -- failsafe: fuel for the way home (cruise at 60% of vCruise) + reserve
     N.fuelNeed = nil
-    if s and N.fuelSecs and N.cfg.home and N.cfg.home.dock then
-        N.fuelNeed = hdist(s.p, N.cfg.home.dock) / (P.vCruise * 0.6) + math.abs(s.p[2] - N.cfg.home.dock[2]) / P.climbRate + P.fuelReserve
+    local dp = N.dockPoint()
+    if s and N.fuelSecs and dp then
+        N.fuelNeed = hdist(s.p, dp) / (P.vCruise * 0.6) + math.abs(s.p[2] - dp[2]) / P.climbRate + P.fuelReserve
         if flying and N.after ~= "DOCKHOLD" and N.fuelSecs < N.fuelNeed * 1.2 then
             log("FAILSAFE", "fuel %.0fs left, %.0fs needed to get home - returning", N.fuelSecs, N.fuelNeed)
             N.command({cmd = "rth"}, s)
@@ -316,7 +347,7 @@ function N.step(s, sens, hwS, rpmHover)
     end
 
     if m == "DOCKHOLD" then
-        local d = N.cfg.home.dock
+        local d = N.dockPoint()
         local ref = hoverTo(s, d, N.cfg.home.belly, 2)
         ref.amax = 3
         local off = V.dist(s.p, d)

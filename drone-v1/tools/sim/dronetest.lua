@@ -151,7 +151,23 @@ CC.tick = function(T)
         if acks[marks.cauto] and acks[marks.cauto].ok and hwst.connPow then mark("conn auto") end
         cmd("setdock") phase = "setdock" marks.sdT = T
     end
-    if phase == "setdock" and T > marks.sdT + 1 then cmd("launch") phase = "launching" end
+    if phase == "setdock" and T > marks.sdT + 0.5 then
+        -- setdock recorded where the connector is; dockat moves the dock point with it
+        local h = N.cfg.home
+        if h and h.connOff and h.connDir then mark("setdock recorded the connector") end
+        local cp = N.dockConn()
+        if cp then marks.cp = cp cmd(string.format("dockat %.3f %.3f %.3f", cp[1], cp[2] + 1, cp[3])) end
+        phase = "dockat" marks.daT = T
+    end
+    if phase == "dockat" and T > marks.daT + 0.5 then
+        local dp, h = N.dockPoint(), N.cfg.home
+        if N.dockAt and math.abs(dp[2] - h.dock[2] - 1) < 0.01 and math.abs(dp[1] - h.dock[1]) < 0.01 then mark("dockat moved the dock point") end
+        cmd("dockat home") phase = "dockhome" marks.daT = T
+    end
+    if phase == "dockhome" and T > marks.daT + 0.5 then
+        if N.dockAt == nil then mark("dockat home") end
+        cmd("launch") phase = "launching"
+    end
     if phase == "launching" and N.mode == "PRELAUNCH" and N.ready then
         mark("ready") hwst.held, hwst.conn = false, "" phase = "flying"            -- the arm lets go
     end
@@ -197,6 +213,8 @@ all = check("connector relay on while docked", marks["connector powered docked"]
 all = check("conn / conn off (relay off)", marks["conn query + conn off"] ~= nil) and all
 all = check("conn auto (docked: relay on again)", marks["conn auto"] ~= nil) and all
 all = check("no undefined globals read", next(undefGlobals) == nil, (function() local t = {} for k in pairs(undefGlobals) do t[#t + 1] = k end return table.concat(t, " ") end)()) and all
+all = check("setdock records the connector pose", marks["setdock recorded the connector"] ~= nil) and all
+all = check("dockat moves / restores the dock point", marks["dockat moved the dock point"] ~= nil and marks["dockat home"] ~= nil) and all
 all = check("launched (spin-up ready, released)", marks.ready ~= nil, marks.ready and string.format("ready at %.1fs", marks.ready) or "") and all
 all = check("hold after launch", marks.hold ~= nil) and all
 all = check("goto arrived", marks.arrived ~= nil) and all

@@ -30,7 +30,8 @@ local function droneCmd(m, from)
     if c == "kill" then setMode("KILL")
     elseif c == "launch" then if d.mode == "DOCKED" then setMode("PRELAUNCH") else ok, msg = false, "not docked" end
     elseif c == "goto" then goal({tonumber(w[2]), tonumber(w[3]), tonumber(w[4])}, "HOLD")
-    elseif c == "rth" then local h = d.home.dock goal({h[1] - 12, h[2], h[3]}, "DOCKHOLD")
+    elseif c == "rth" then local h = d.dockPt or d.home.dock goal({h[1] - 12, h[2], h[3]}, "DOCKHOLD")
+    elseif c == "dockat" then d.dockPt = {tonumber(w[2]) - 1, tonumber(w[3]), tonumber(w[4])} d.dockats = (d.dockats or 0) + 1
     else ok, msg = false, "?" end
     if m.seq then CC.deliver(DRONE, {seq = m.seq, ok = ok, msg = msg, id = DRONE}, "dr_ack") end
 end
@@ -44,7 +45,7 @@ local function droneTick(T, dt)
         d.v = {0, 3, 0}
         if T - d.t0 > 3 then setMode("HOLD") d.v = {0, 0, 0} end
     elseif m == "GOTO" or m == "DOCKHOLD" then
-        local g = m == "GOTO" and d.goal or d.home.dock
+        local g = m == "GOTO" and d.goal or (d.dockPt or d.home.dock)
         local dx, dy, dz = g[1] - d.p[1], g[2] - d.p[2], g[3] - d.p[3]
         local L = math.sqrt(dx * dx + dy * dy + dz * dz)
         local sp = m == "GOTO" and math.min(12, L) or math.min(1, L)
@@ -73,6 +74,8 @@ local function droneTele(T)
     local sp = math.sqrt(d.v[1] ^ 2 + d.v[2] ^ 2 + d.v[3] ^ 2)
     CC.deliver(DRONE, {id = DRONE, mode = d.mode, status = "fake", ready = d.ready, p = {d.p[1], d.p[2], d.p[3]},
         v = {d.v[1], d.v[2], d.v[3]}, speed = sp, pitch = 85, heading = 0, belly = 90, conn = d.conn, connRelay = true, home = d.home,
+        connP = {d.p[1] + 1, d.p[2], d.p[3]},
+        dockConn = (function() local h = d.dockPt or d.home.dock return {h[1] + 1, h[2], h[3], 1, 0, 0} end)(),
         rot = d.rot, rpm = d.rot, el = {0, 0}, elm = {1, -1}, link = d.lastPing and (T - d.lastPing),
         vcmd = {d.v[1], d.v[2], d.v[3]}, amax = 6, sens = {down = 12, fwd_nose = nil}, tickMs = 30, late = 0,
         kT = 4.5, kA = 1, cT = 1, cA = 1, plan = d.plan, ts = os.epoch()}, "dr_tele")
@@ -92,14 +95,32 @@ local function armCmd(m, from)
         else reply({ok = true, msg = "running"}) d.conn = false reply({done = true, ok = true, msg = "done"}) end
     elseif c == "stop" then reply({ok = true, msg = "stopping"}) arm.busy = false arm.job = nil
     elseif arm.busy then reply({ok = false, msg = "busy"})
+    elseif c == "dockplan" then
+        -- the first plan moves the spot up a block; a re-plan (avoid) moves it once more
+        arm.plans = (arm.plans or 0) + 1
+        arm.planLines = arm.planLines or {}
+        arm.planLines[#arm.planLines + 1] = m.line
+        local x, y, z = m.line:match("^dockplan ([-%d.]+) ([-%d.]+) ([-%d.]+)")
+        reply({ok = true, msg = "running"})
+        reply({done = true, ok = true, msg = string.format("move %.2f %.2f %.2f", tonumber(x), tonumber(y) + 1, tonumber(z))})
     elseif m.line:match("^dock drone") then
         reply({ok = true, msg = "running"})
+        arm.docks = (arm.docks or 0) + 1
         arm.busy, arm.job, arm.jt = true, "dock", CC.T
         arm.target = m.drone
+        arm.failThis = arm.failNext
+        arm.failNext = false
+        arm.seq = m.seq
     end
 end
 local nextBeat = 0
 local function armTick(T)
+    if T >= 40 and not arm.failArmed then arm.failArmed, arm.failNext = true, true end   -- recover's first try fails
+    if arm.job == "dock" and arm.failThis and T - arm.jt > 6 then
+        -- this try never latches: the arm gives up
+        arm.job, arm.busy = nil, false
+        CC.deliver(ARM, {seq = arm.seq, done = true, ok = true, msg = "stopped"}, "cl6_status")
+    end
     if arm.job == "dock" and T - arm.jt > 6 then
         arm.job = nil
         d.conn = true
@@ -135,13 +156,13 @@ CC.lines = {
     {26, "goto 60 80 -40"},
     {34, "page profile"}, {35, "page flight"}, {36, "page map"},
     {40, "recover"},
-    {68, "page dock"},
-    {85, "status"},
-    {88, "quit"},
+    {110, "page dock"},
+    {150, "status"},
+    {153, "quit"},
 }
 -- snapshots of the monitor, and of the terminal's header line
 local headAt = {{2.5, "parked"}, {5, "latched, arm not holding yet"}, {12, "docked"}}
-local snapAt = {{33.5, "map (cruise)"}, {34.6, "profile"}, {35.6, "flight"}, {68.6, "dock"}}
+local snapAt = {{33.5, "map (cruise)"}, {34.6, "profile"}, {35.6, "flight"}, {110.6, "dock"}}
 local heads = {}
 local oldTick = CC.tick
 CC.tick = function(T)
@@ -158,7 +179,7 @@ end
 
 local undef = {}
 setmetatable(_G, {__index = function(_, k) undef[k] = true end})
-local ok, err = CC.run(function() dofile(SRCDIR .. "../station/station.lua") end, 130)
+local ok, err = CC.run(function() dofile(SRCDIR .. "../station/station.lua") end, 170)
 setmetatable(_G, nil)
 say("run:", ok, err)
 
@@ -173,18 +194,27 @@ local checks = {
     {"arm released during launch", has("arm #%d+: release")},
     {"goto sent", has("drone #%d+: goto 60 80 %-40")},
     {"recover done", has("JOB recover done")},
+    {"planned with the arm ahead (pre)", false},
+    {"drone sent to the arm's spot (dockat)", false},
+    {"failed try -> re-plan (avoid) -> docked", has("re%-planning %(try 2%)") and has("after 2 tries")},
     {"arm docked with keep", has("arm #%d+: dock drone keep")},
     {"no other job failures", select(2, log:gsub("failed at", "")) == 1 and not has("JOB dock failed")},
     {"telemetry csv", false},
     {"recording", false},
 }
 local recFile
+local function checkNamed(name, v) for _, c in ipairs(checks) do if c[1] == name then c[2] = v end end end
+for i, c in ipairs(checks) do
+    if c[1] == "planned with the arm ahead (pre)" then c[2] = arm.planLines ~= nil and arm.planLines[1]:find(" pre$") ~= nil
+    elseif c[1] == "drone sent to the arm's spot (dockat)" then c[2] = (d.dockats or 0) >= 2
+    elseif c[1]:find("avoid") then c[2] = c[2] and arm.planLines ~= nil and #arm.planLines >= 2 and arm.planLines[2]:find("avoid") ~= nil end
+end
 local function hm(i) return ((heads[i] or ""):gsub("_", " ")):match("^ drone %S+ (%S+)") or "" end
 checks[3][2] = hm(1) == "PARKED" and hm(2) ~= "DOCKED" and hm(3) == "DOCKED"
 if not checks[3][2] then for i = 1, 3 do say("header " .. i .. ": " .. tostring(heads[i])) end end
 for k, v in pairs(CC.files) do
-    if k:match("_tele%.csv$") then checks[10][2] = select(2, v:gsub("\n", "")) > 50 end
-    if k:match("_rec%.csv$") then checks[11][2] = select(2, v:gsub("\n", "")) > 50 recFile = k end
+    if k:match("_tele%.csv$") then checkNamed("telemetry csv", select(2, v:gsub("\n", "")) > 50) end
+    if k:match("_rec%.csv$") then checkNamed("recording", select(2, v:gsub("\n", "")) > 50) recFile = k end
 end
 for _, l in ipairs(sent) do if show then say(l) end end
 say("--- station.log")
@@ -203,9 +233,9 @@ if recFile then
     CC.files["station.log"] = ""
     CC.tick = nil
     CC.net = function() end
-    CC.lines = {{0.5, "replay " .. recFile .. " 8"}, {14, "quit"}}
+    CC.lines = {{0.5, "replay " .. recFile .. " 8"}, {25, "quit"}}
     snapAt = {}
-    local ok2, err2 = CC.run(function() dofile(SRCDIR .. "../station/station.lua") end, 30)
+    local ok2, err2 = CC.run(function() dofile(SRCDIR .. "../station/station.lua") end, 40)
     local rlog = CC.files["station.log"] or ""
     local r = rlog:find("JOB replay done") ~= nil and rlog:find("JOB launch") == nil
     say(string.format("%-28s %s", "replay", r and "PASS" or "FAIL"), ok2, err2)

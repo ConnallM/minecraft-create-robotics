@@ -779,6 +779,7 @@ local HELP_ALL = {
     {"ride tip|face [speed]  dance [beats]", W_},
     {"ferry [station] [speed]", W_, "speed 0.5-6, Q stops"},
     {"dock cube|ship|drone [gap] [nocal|cal] [keep] [tow X Y Z]", W_},
+    {"dockplan X Y Z DX DY DZ [pre] [avoid]", W_},
     {" keep: hold on until release (station: cl6_cmd)", W_},
     {" tow: [free] [speed S] [nohull]  free=may tilt", W_},
     {"space bar = emergency stop during a move", colors.lightGray},
@@ -1082,6 +1083,23 @@ local function runCommand(line, fromRemote)
             -- the drone spins down once latched: don't shake it with the dynamics calibration
             if (w[2] or ""):lower() == "drone" and not o.cal then o.nocal = true end
             cdock.dock(w[2], gap, o)
+        elseif cmd == "dockplan" then
+            -- dockplan X Y Z DX DY DZ [UX UY UZ] [pre] [avoid]: where the drone's connector will be;
+            -- answers "ok there" or "move X Y Z" (a nearby spot the arm can reach and glide in to)
+            local v, o = {}, {}
+            for i = 2, #w do
+                local a = w[i]:lower()
+                if tonumber(a) then v[#v + 1] = tonumber(a)
+                elseif a == "pre" then o.pre = true
+                elseif a == "avoid" then o.avoid = true
+                else err("dockplan: don't know '" .. w[i] .. "'") return end
+            end
+            if #v ~= 6 and #v ~= 9 then err("dockplan X Y Z DX DY DZ [UX UY UZ] [pre] [avoid]") return end
+            ui.task("Planning a dock at " .. string.format("%.1f %.1f %.1f", v[1], v[2], v[3]) .. "...")
+            local r = cdock.plan({id = cdock.TARGETS.drone, x = v[1], y = v[2], z = v[3], dx = v[4], dy = v[5], dz = v[6],
+                ux = v[7] or 0, uy = v[8] or 1, uz = v[9] or 0}, o)
+            cdock.result = (r.ok and "" or "fail ") .. r.msg
+            if r.ok then good("Dock plan: " .. r.msg) else err("Dock plan: " .. r.msg) end
         elseif cmd == "release" then
             if not (cdock.holding or cdock.kept) then warn("Nothing held (dock ... keep holds on).") end
             cdock.release()
@@ -1282,6 +1300,7 @@ local function netWatch()
             else
                 reply(true, "running")
                 busy = true
+                cdock.result = nil
                 if cmd ~= "help" then ui.clear() ui.task("(station) " .. line) end
                 local ok2, r = pcall(runCommand, line, true)
                 busy = false
@@ -1291,7 +1310,7 @@ local function netWatch()
                     LOG("NERR %s", tostring(r))
                 end
                 if cmd ~= "help" then ui.idle() end
-                rednet.send(id, {seq = m.seq, done = true, ok = ok2, msg = ok2 and "done" or tostring(r)}, P .. "status")
+                rednet.send(id, {seq = m.seq, done = true, ok = ok2, msg = ok2 and (cdock.result or "done") or tostring(r)}, P .. "status")
             end
         end
     end

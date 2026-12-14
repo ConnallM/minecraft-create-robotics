@@ -671,6 +671,28 @@ blocks out → DOCKHOLD at the dock point (belly toward the arm) → ready → a
 `dock drone keep` → latch → drone ramps thrust to zero (LATCHED → DOCKED); the
 arm keeps holding until the next launch.
 
+Recovery with a planned meeting point (2026-12-13): `setdock` (done while docked)
+also records where the belly connector sits relative to the dock point, so the
+drone can report where its connector WILL be (`dockConn` in telemetry). While it
+flies home the station sends the arm `dockplan <connector pose> pre`: the arm
+checks it can reach that spot AND glide straight in (see below), else picks the
+nearest spot within 3 blocks it can (toward the arm and up first), and moves to its
+approach pose ahead of time (only while the drone is > 6 blocks off). A moved spot
+goes to the drone as `dockat x y z` (connector position; the hover point shifts
+with it; `dockat home` = the saved point). If a docking try doesn't latch in 90 s
+the arm stops, the drone backs out to its approach point, the arm re-plans
+avoiding that spot, and they try again (3 tries).
+
+Glide-in fix (2026-12-13): the arm's first stage pose for the drone (J4 nearly in
+line with J1) had a singularity on the straight line in, so the planned glide
+failed and the fallback chase glide bowed 0.3-0.7 blocks off line and aborted
+forever. `cdock.glideBranch` picks, among the arm's configurations at the stage
+point, the nearest one whose straight glide plans - before the first move (no
+reconfiguring next to the drone), and as a fallback. Solver yields inside the
+dock loop also stopped discarding beacon / joint-angle messages (beacon 20/s fell
+to 2/s during glides). docksim `SCEN=drone DOCKSIDE=top JLAG=0.15` reproduces the
+old loop and docks with the fix.
+
 Docked means both sides say so (2026-12-13): the drone is DOCKED only while
 its connector's `getConnectedName` reports a partner (it boots PARKED, and
 drops back to PARKED 1 s after the latch goes), and the station shows DOCKED
@@ -691,7 +713,7 @@ connectors arm when lined up → latch → done when both confirm.
 | controller scenarios (hover, kick, translate, yaw, cruise, turn, wrong model + learning, 3 engines, unseen flameout) | `py -I runlua.py ctltest.lua all` (`MODEL=<file>`, `COMX/COMY` to vary) | v6: 10/11, hover kick recovery at its limit (1.54 vs 1.5) |
 | the real drone.lua, closed loop: boots PARKED (launch refused), latch → DOCKED + connector relay on, setdock, launch, hold, goto, 4 engines lost (stressometer), low fuel -> RTH, dock hold, latch, spin-down | `py -I runlua.py dronetest.lua [v]` | all pass, never overstressed (peak 85%) |
 | `drone setup` against fake v6 hardware (RSCs, clutch relays, springs that spring back) | `py -I runlua.py setuptest.lua [v]` | all pass |
-| station: launch refused while PARKED, dock by hand, header DOCKED only when both confirm, launch / goto / recover / replay against scripted drone + arm | `py -I runlua.py stationtest.lua [show]` | all pass |
+| station: recover plans the spot with the arm (dockplan pre), drone takes the arm's spot (dockat), a failed try re-plans (avoid) and docks on try 2; launch refused while PARKED, dock by hand, header DOCKED only when both confirm, launch / goto / recover / replay against scripted drone + arm | `py -I runlua.py stationtest.lua [show]` | all pass |
 | arm kept dock + station release | `py -I tools/sim/docksim.py . "dock ship nocal keep" SCEN=ship REPORT=1 REPORT_DELAY=0.5 RELEASE_AT=25` (6dof-v2/src/master) | latched, held, released, backed out |
 | arm regression | `py -I tools/checkall.py` (6dof-v2/src/master) | 10/16, the same 6 failures as before these changes |
 

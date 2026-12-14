@@ -356,26 +356,70 @@ function JOBS.recover()
         step("flying home")
         ack(toDrone("rth"), 5, "rth")
     end
-    step("settling at the dock point")
-    waitFor("steady at the dock point", 300, function() return mode() == "DOCKHOLD" and S.tele.ready end,
-        function() local mm = mode() if mm ~= "GOTO" and mm ~= "DOCKHOLD" then return "drone switched to " .. tostring(mm) end return lostDrone() end)
-    step("arm docking")
-    local seq = toArm("dock drone keep")
-    local a = waitFor("arm reply", 5, function() return S.acks[seq] end)
-    if not a.ok then fail("arm: " .. tostring(a.msg)) end
-    local ok, err = pcall(waitFor, "latch", 120, function() return mode() == "LATCHED" or mode() == "DOCKED" end,
-        function()
-            local r = S.acks[seq]
-            if r and r.done then return "arm dock ended: " .. tostring(r.msg) end
-            if mode() ~= "DOCKHOLD" then return "drone left DOCKHOLD (" .. tostring(mode()) .. ")" end
-            return lostDrone()
-        end)
-    if not ok then toArm("stop") error(err, 0) end
+    -- how far the drone is from where its connector will be at the dock point
+    local function offDock()
+        local t, dc = S.tele, S.tele.dockConn
+        if not (dc and t.connP) then return 99 end
+        local dx, dy, dz = t.connP[1] - dc[1], t.connP[2] - dc[2], t.connP[3] - dc[3]
+        return math.sqrt(dx * dx + dy * dy + dz * dz)
+    end
+    local tries, avoid, lastErr = 0, false, nil
+    while true do
+        tries = tries + 1
+        -- 1. agree the spot with the arm while the drone is still away: the arm checks it can
+        --    reach it AND glide straight in, else picks the nearest spot it can (the drone
+        --    goes there instead), and moves to its approach pose for it ahead of time
+        local dc = S.tele.dockConn
+        if dc then
+            step(tries == 1 and "planning the dock with the arm" or ("re-planning (try " .. tries .. ")"))
+            local pre = offDock() > 6 and " pre" or ""             -- never move the arm next to the drone
+            local seq = toArm(string.format("dockplan %.3f %.3f %.3f %.4f %.4f %.4f%s%s", dc[1], dc[2], dc[3], dc[4], dc[5], dc[6],
+                pre, avoid and " avoid" or ""))
+            local r = waitFor("the arm's dock plan", 240, function() local a = S.acks[seq] return a and (a.done or a.ok == false) and a end,
+                lostDrone)
+            local msg = tostring(r.msg)
+            if not r.ok or msg:match("^fail") then fail("arm can't dock the drone near its dock point: " .. msg) end
+            local x, y, z = msg:match("^move ([-%d.]+) ([-%d.]+) ([-%d.]+)")
+            if x then
+                event("arm: dock with the connector at " .. x .. " " .. y .. " " .. z)
+                ack(toDrone(string.format("dockat %s %s %s", x, y, z)), 5, "dockat")
+            end
+        elseif tries == 1 then
+            event("no connector pose from the drone (setdock while docked records it) - not planning ahead")
+        end
+        -- 2. the drone holds still at the spot
+        step("settling at the dock point")
+        waitFor("steady at the dock point", 300, function() return mode() == "DOCKHOLD" and S.tele.ready end,
+            function() local mm = mode() if mm ~= "GOTO" and mm ~= "DOCKHOLD" then return "drone switched to " .. tostring(mm) end return lostDrone() end)
+        -- 3. the arm docks it
+        step(tries == 1 and "arm docking" or ("arm docking (try " .. tries .. ")"))
+        local seq = toArm("dock drone keep")
+        local a = waitFor("arm reply", 5, function() return S.acks[seq] end)
+        if not a.ok then fail("arm: " .. tostring(a.msg)) end
+        local ok, err = pcall(waitFor, "latch", 90, function() return mode() == "LATCHED" or mode() == "DOCKED" end,
+            function()
+                local r = S.acks[seq]
+                if r and r.done then return "arm dock ended: " .. tostring(r.msg) end
+                if mode() ~= "DOCKHOLD" then return "drone left DOCKHOLD (" .. tostring(mode()) .. ")" end
+                return lostDrone()
+            end)
+        if ok then break end
+        toArm("stop")
+        lastErr = type(err) == "table" and err.jobfail or tostring(err)
+        if tries >= 3 or not dc or mode() ~= "DOCKHOLD" then error(err, 0) end
+        -- 4. didn't latch: the drone backs out to its approach point, the arm picks another spot
+        event(string.format("dock try %d failed (%s) - trying another spot", tries, lastErr))
+        step("backing out for another try")
+        waitFor("arm stopped", 20, function() return not S.arm.busy end, lostDrone)
+        ack(toDrone("rth"), 5, "rth")
+        waitFor("drone clear of the arm", 60, function() return offDock() > 6 end, lostDrone)
+        avoid = true
+    end
     step("spinning down")
     waitFor("props off", 15, function() return mode() == "DOCKED" end, lostDrone)
     step("arm confirms")
     waitFor("arm holding", 5, armHolding, lostDrone)
-    return "recovered: drone latched and the arm holding it (launch to fly again)"
+    return "recovered: drone latched and the arm holding it (launch to fly again)" .. (tries > 1 and (" - after " .. tries .. " tries") or "")
 end
 
 -- manual dock: the drone sits with its props off (PARKED) and you move it by hand to
@@ -452,7 +496,7 @@ end
 
 -- ---------------------------------------------------------------- commands
 local DRONE = {["goto"] = 1, fly = 1, orbit = 1, hold = 1, hover = 1, rth = 1, home = 1, descend = 1, setdock = 1,
-    learn = 1, bench = 1, save = 1, status = 1, abort = 1, power = 1, balance = 1, conn = 1}
+    learn = 1, bench = 1, save = 1, status = 1, abort = 1, power = 1, balance = 1, conn = 1, dockat = 1}
 
 local HELP = {
     "goto x [y] z | fly x z [alt] | orbit x z [r] [alt]",

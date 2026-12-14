@@ -139,6 +139,7 @@ local function parse(line)
     elseif c.cmd == "orbit" then c.x, c.z, c.r, c.y = n(2), n(3), n(4), n(5)
     elseif c.cmd == "hold" or c.cmd == "hover" then c.x, c.y, c.z = n(2), n(3), n(4)
     elseif c.cmd == "setdock" then c.x, c.y, c.z, c.belly = n(2), n(3), n(4), n(5)
+    elseif c.cmd == "dockat" then c.x, c.y, c.z, c.home = n(2), n(3), n(4), w[2] == "home"
     elseif c.cmd == "learn" then c.on = w[2] ~= "off"
     elseif c.cmd == "bench" or c.cmd == "balance" or c.cmd == "conn" then c.what = w[2]
     elseif c.cmd == "launch" then c.force = w[2] == "force"
@@ -146,6 +147,8 @@ local function parse(line)
     return c
 end
 D.parse = parse
+
+local connectorWorld                         -- (below) the belly connector's world pose
 
 local function runCommand(c, from)
     local cmd = c.cmd
@@ -215,6 +218,10 @@ local function runCommand(c, from)
         D.connHand = nil               -- the dock logic owns the connector from here
         hw.armed = true
     end
+    if cmd == "setdock" and E.s and not c.x then
+        local cp, cd = connectorWorld(E.s)        -- where the belly connector is: the arm plans from it
+        c.connP, c.connD = cp, cd
+    end
     local ok, msg, extra = N.command(c, E.s)
     if extra == "save" then saveCfg() end
     if cmd == "kill" then hw.safe() end
@@ -235,7 +242,7 @@ local function sensorsToMap(s, sens)
     end
 end
 
-local function connectorWorld(s)
+connectorWorld = function(s)
     local c = D.model.connector
     if not c then return nil end
     return E.worldOf(c.pos), E.worldDir(c.dir)
@@ -303,10 +310,12 @@ local function telemetry(s, dbg, cmd, hs, sens)
     local t = {mode = N.mode, status = N.status, ready = N.ready, goal = N.goal, after = N.after,
         link = K.stationAge(), learn = D.learn, cT = SID.est.cT, cA = SID.est.cA, kT = A.params.kT, kA = A.params.kA,
         conn = hs.connected, dockArm = D.dockArm, connOn = D.connOn, connRelay = D.cfg.connRelay ~= nil, sens = sens, tickMs = D.tickMs, late = D.late,
-        plan = N.planVersion, msgs = D.msgs, home = N.cfg.home, phase = N.phase,
+        plan = N.planVersion, msgs = D.msgs, home = N.cfg.home, phase = N.phase, dockAt = N.dockAt,
         vcmd = D.lastRef and D.lastRef.vcmd, amax = D.lastRef and D.lastRef.amax,
         fuel = PW.fuel.secs, fuelItems = PW.fuel.items, lit = PW.fuel.lit,
         stress = {load = PW.state.load, cap = PW.state.cap, over = PW.state.over, propMax = PW.state.propMax}}
+    local dcp, dcd = N.dockConn()
+    if dcp then t.dockConn = {dcp[1], dcp[2], dcp[3], dcd[1], dcd[2], dcd[3]} end   -- connector pose at the dock point
     if s then
         t.p, t.v, t.q, t.speed, t.pitch, t.heading, t.belly = s.p, s.v, s.q, s.speed, s.pitch, s.heading, s.belly
         local cp, cd = connectorWorld(s)
