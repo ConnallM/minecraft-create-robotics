@@ -165,15 +165,17 @@ S.turn = function()
     local V0 = 22
     local function guide(s, t)
         local sp = V.clamp((t - 1) * 3, 0, V0)
-        local hdg = t < 10 and 90 or 90 + math.min((t - 10) * 15, 180)   -- 180 deg turn at 15 deg/s
+        -- 180 deg turn at 8 deg/s (rolling about the nose is slow), belly toward travel as nav
+        -- asks (a belly left behind puts the one-sided sails' lift side down)
+        local hdg = t < 10 and 90 or 90 + math.min((t - 10) * 8, 180)
         local d = C.compassVec(hdg)
         local vy = V.clamp(0.6 * (80 - s.p[2]), -3, 3)
-        return {vcmd = {d[1] * sp, vy, d[3] * sp}, belly = 90}
+        return {vcmd = {d[1] * sp, vy, d[3] * sp}, belly = hdg}
     end
     local maxDy = 0
-    local st = run("cruise 180 turn", sim, 26, guide, function(s, t) maxDy = math.max(maxDy, math.abs(s.p[2] - 80)) end)
-    report(st, not st.crashed and maxDy < 5 and math.abs(V.wrap180(st.final.heading - 270)) < 20,
-        string.format(" max alt err=%.2f final hdg=%.0f", maxDy, st.final.heading))
+    local st = run("cruise 180 turn", sim, 40, guide, function(s, t) maxDy = math.max(maxDy, math.abs(s.p[2] - 80)) end)
+    report(st, not st.crashed and maxDy < 5 and math.abs(V.wrap180(st.final.belly - 270)) < 20,
+        string.format(" max alt err=%.2f final belly=%.0f", maxDy, st.final.belly))
 end
 
 S.wrongmodel = function()

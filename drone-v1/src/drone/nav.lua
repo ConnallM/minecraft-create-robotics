@@ -30,6 +30,7 @@ N.P = {
     decel = 2.5,            -- b/s^2 planned slow-down in cruise
     arrive = 0.6,           -- blocks: "there" in hover
     orbitR = 24,
+    turnRate = 0.1,            -- rad/s: fastest the travel direction may swing in an orbit
     vfK = 0.08,             -- vector field: approach gain (1/blocks)
     vfInf = math.rad(60),   -- ...and the largest cut-in angle
     turnR = 20,             -- blocks: switch legs this far before the corner
@@ -411,7 +412,9 @@ function N.step(s, sens, hwS, rpmHover)
         local rl = V.len(r)
         local radial = rl > 1e-3 and V.scale(r, 1 / rl) or {1, 0, 0}
         local tang = {-radial[3] * o.dir, 0, radial[1] * o.dir}
-        local spd = math.min(P.vCruise, math.sqrt(4 * o.r))      -- ~4 b/s^2 sideways
+        -- ~4 b/s^2 sideways, and no faster round than the belly can follow (turning about the
+        -- nose is slow: ~7 deg/s in game), or the wing-borne drone ends up flying sideways
+        local spd = math.min(P.vCruise, math.sqrt(4 * o.r), P.turnRate * o.r)
         local corr = V.clamp((o.r - rl) * 0.15, -0.8, 0.8)
         local dir = V.unit(V.add(tang, V.scale(radial, corr)))
         local vy = V.clamp(0.5 * (o.c[2] - s.p[2]), -P.climbRate, P.climbRate)

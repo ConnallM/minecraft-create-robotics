@@ -29,6 +29,7 @@ C.P = {
                                            -- most of the weight and dived it into the ground in the sim)
     aoa_speed = {12, 18},                  -- the aoa limit fades in between these airspeeds (b/s);
                                            -- below them the nose is free to flare up (tail-sitter slow-down)
+    bank = 0.3,                            -- share of the wing blend that banks the dorsal into the force
     newton = 4,                            -- attitude solve iterations per tick
     -- body axes: x = nose (hover heading), y = dorsal (hover roll / cruise yaw), z = span (pitch)
     Kq = {1.5, 2.5, 2.5}, Kw = {3, 4, 4},  -- attitude (1/s) and rate (1/s) gains
@@ -76,11 +77,19 @@ C.compassVec = compassVec
 -- ------------------------------------------------------------------ attitude solve
 local function chooseY(x, s, ref, Freq, wc)
     local yh
-    if ref.belly then yh = V.unit(V.perp(V.scale(compassVec(ref.belly), -1), x), nil) end
+    -- dorsal away from the belly direction b, turning up as the nose pitches over toward b:
+    -- (x.b) up - b across the nose is -b with the nose up and up with the nose along b, never
+    -- zero in between (plain -b vanishes in flat flight); flared back (x.b < 0) it stays -b
+    if ref.belly then
+        local b = compassVec(ref.belly)
+        yh = V.unit(V.perp({-b[1], math.max(0, V.dot(x, b)), -b[3]}, x), nil)
+    end
     if not yh or V.len(yh) < 0.5 then yh = V.unit(V.perp(s.y, x), {0, 1, 0}) end
     local yc = V.unit(V.perp(Freq, x), nil)
     if not yc or V.len(yc) < 0.5 then yc = V.unit(V.perp({0, 1, 0}, x), yh) end
-    local y = V.unit(V.perp(V.lerp(yh, yc, wc), x), yh)
+    -- banking (dorsal toward the force) only up to P.bank: rolling about the nose is slow
+    -- (~7 deg/s in game) and the sails lift too little for banking to turn much anyway
+    local y = V.unit(V.perp(V.lerp(yh, yc, wc * C.P.bank), x), yh)
     return y
 end
 

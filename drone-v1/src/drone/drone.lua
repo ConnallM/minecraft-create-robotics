@@ -9,6 +9,7 @@ local V = require("vec")
 local WING_TURN_LEAD = 25     -- deg: belly asked this far ahead of where it is while turning to the travel direction
 local WING_LINEUP_DEG = 30    -- deg: belly within this of the travel direction before speeding up to wing flight
 local WING_LINEUP_V = 0.3     -- b/s horizontal while lining up (turn on the spot: in game a 180 took 25 s)
+local WING_LOST_DEG = 60      -- deg: wing-borne belly this far off the travel direction -> slow down, line up again
 local HOVER_VMAX = 3.5      -- b/s horizontal, below ctl V_lo (4): no wing blend unless cfg.wingFlight
 local hw = require("hw")
 local A = require("aero")
@@ -386,17 +387,24 @@ local function controlTick()
     if wing and ref.belly and not D.wingGo then
         -- turning in a hover (about the nose) is slow (~5 deg/s in the sim): ask for at most
         -- WING_TURN_LEAD past where the belly is, not a 180 at once
-        local d = ((ref.belly - s.belly + 540) % 360) - 180
-        ref.belly = (s.belly + math.max(-WING_TURN_LEAD, math.min(WING_TURN_LEAD, d)) + 360) % 360
+        local d = ((ref.belly - s.track + 540) % 360) - 180
+        ref.belly = (s.track + math.max(-WING_TURN_LEAD, math.min(WING_TURN_LEAD, d)) + 360) % 360
     end
     -- latched: cleared only once lined up, and only re-armed back at hover speed (wing-borne,
     -- the dorsal faces up and this test means nothing)
-    if sh < 3 then D.wingGo = false end
+    -- reset once nav no longer asks for speed and the drone is back at hover speed (not just
+    -- because it is still slow the tick after lining up), or if the belly falls well behind
+    -- the travel direction (a turn tighter than it can roll: slow down and line up again)
+    local vh = wing and math.sqrt(ref.vcmd[1] ^ 2 + ref.vcmd[3] ^ 2) or 0
+    if not wing or (sh < 3 and vh <= HOVER_VMAX) then D.wingGo = false end
+    if D.wingGo and wantBelly and math.abs(((wantBelly - s.track + 540) % 360) - 180) > WING_LOST_DEG then
+        D.wingGo = false
+        ev("WING", "belly %.0f deg off the travel direction: back to hover speed", math.abs(((wantBelly - s.track + 540) % 360) - 180))
+    end
     if wing and not D.wingGo then
-        local vh = math.sqrt(ref.vcmd[1] ^ 2 + ref.vcmd[3] ^ 2)
         if vh > HOVER_VMAX and wantBelly then
             -- the belly nav wants (the leg / orbit direction, steady) vs where it points
-            local off = math.abs(((wantBelly - s.belly + 540) % 360) - 180)
+            local off = math.abs(((wantBelly - s.track + 540) % 360) - 180)
             local fwd = -math.cos(math.rad(off))                                    -- dorsal . travel
             lineUp = off > WING_LINEUP_DEG
             if not lineUp then D.wingGo = true end

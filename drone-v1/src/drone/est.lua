@@ -69,6 +69,9 @@ function E.update(pose, t)
     s.pitch = math.deg(math.asin(V.clamp(s.x[2], -1, 1)))                 -- nose above horizon
     s.heading = (math.deg(math.atan2(s.x[1], -s.x[3])) + 360) % 360       -- nose compass (0 N, 90 E)
     s.belly = (math.deg(math.atan2(-s.y[1], s.y[3])) + 360) % 360         -- belly compass (in a hover)
+    -- the way the belly faces at any pitch: pitched over toward the belly (wing flight) the belly
+    -- itself points down and its compass is noise, but belly + nose stays level and along it
+    s.track = (math.deg(math.atan2(s.x[1] - s.y[1], s.y[3] - s.x[3])) + 360) % 360
     s.pressure = E.pressureAt and E.pressureAt(pos[2]) or E.p0
     prev = s
     E.s = s

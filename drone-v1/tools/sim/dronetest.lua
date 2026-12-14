@@ -57,7 +57,7 @@ local function simCmd()
 end
 
 local stats = {maxLoadFrac = 0, overTicks = 0, minY = 1e9, maxAttDeg = 0, minPush = 0, maxVh = 0, maxWc = 0,
-    minDorsalUp = 1, wingSecs = 0, wingMinY = 1e9}
+    minDorsalUp = 1, wingSecs = 0, wingMinY = 1e9, minNoseUp = 1, orbitMinY = 1e9, orbitMaxWc = 0}
 sublevel = {
     getLogicalPose = function()
         sleep(0.05)                                   -- a main-thread call: one game tick
@@ -121,7 +121,7 @@ CC.files["drone.cfg"] = textutils.serialise({
     elevons = {{motor = "rsc_3", spring = "spring_1", bearing = "bearing_1", relay = "relay_3", sign = 1},
                {motor = "rsc_4", spring = "spring_2", bearing = "bearing_2", relay = "relay_4", sign = 1}},
     connector = "connector_0", connRelay = "relay_c", sensors = {}, gyroTilt = FLAG.cfgtilt and -1 or nil,
-    wingFlight = FLAG.wing or nil})
+    wingFlight = FLAG.wing or nil, nav = FLAG.fast and {vCruise = 30} or FLAG.mid and {vCruise = 20} or nil})
 
 -- ---------------------------------------------------------------- the station + the arm (scripted)
 local ST = 200
@@ -156,6 +156,11 @@ CC.tick = function(T)
             stats.minDorsalUp = math.min(stats.minDorsalUp, V.qrot(sim.q, {0, 1, 0})[2])
             stats.wingSecs = stats.wingSecs + 0.05
             if phase == "wingout" or phase == "wingback" then stats.wingMinY = math.min(stats.wingMinY, sim.p[2]) end
+            stats.minNoseUp = math.min(stats.minNoseUp, V.qrot(sim.q, {1, 0, 0})[2])
+        end
+        if phase == "wingorbit" and N.mode == "ORBIT" then
+            stats.orbitMinY = math.min(stats.orbitMinY, sim.p[2])
+            stats.orbitMaxWc = math.max(stats.orbitMaxWc, wcNow)
         end
     end
     -- boots unlatched: PARKED, launch refused; the arm latches it -> DOCKED, connector powered
@@ -227,7 +232,14 @@ CC.tick = function(T)
             cmd(string.format("goto %.0f %.0f %.0f", marks.out[1], marks.out[2], marks.out[3])) phase = "wingout"
         end
         if phase == "wingout" and N.mode == "HOLD" and N.goal then mark("arrived out") phase = "wingturn" marks.arrT = T end
-        if phase == "wingturn" and T > marks.arrT + 3 then cmd("goto 10 90 10") phase = "wingback" end
+        if phase == "wingturn" and T > marks.arrT + 3 then
+            if FLAG.orbit and not marks.orbited then
+                -- an orbit in wing mode around a point 30 blocks on: turning while wing-borne
+                marks.orbited = true
+                cmd(string.format("orbit %.0f %.0f %d 90", marks.out[1], marks.out[3], FLAG.bigorbit and 90 or 24)) phase = "wingorbit" marks.orT = T
+            else cmd("goto 10 90 10") phase = "wingback" end
+        end
+        if phase == "wingorbit" and T > marks.orT + 40 then mark("orbit done") marks.arrT = T - 3 phase = "wingturn" end
         if phase == "wingback" and N.mode == "HOLD" and N.goal then mark("arrived back") marks.arrT = T - 2 phase = "arrived2" end
     elseif phase == "hold" and T > marks.holdT + 4 then cmd("goto 14 84 6") phase = "goto" end
     if phase == "goto" and N.mode == "HOLD" and N.goal then mark("arrived") phase = "arrived" marks.arrT = T end
@@ -254,7 +266,7 @@ setmetatable(_G, {__index = function(_, k)
 end})
 local rebooted = false
 os.reboot = function() rebooted = true end
-local ok, err = CC.run(function() dofile(SRCDIR .. "drone.lua") end, FLAG.wing and 360 or 240)
+local ok, err = CC.run(function() dofile(SRCDIR .. "drone.lua") end, FLAG.wing and 420 or 240)
 setmetatable(_G, nil)
 say(string.format("run ended: %s %s at T=%.1f", tostring(ok), tostring(err), CC.T))
 
@@ -292,6 +304,9 @@ all = check("launched (spin-up ready, released)", marks.ready ~= nil, marks.read
 all = check("hold after launch", marks.hold ~= nil) and all
 if FLAG.wing then
 all = check("wing: kept height wing-borne (cruise alt 90, max 5 below)", stats.wingMinY > 85, string.format("min y %.1f", stats.wingMinY)) and all
+if FLAG.orbit then all = check("wing: orbit wing-borne, height kept", stats.orbitMaxWc > 0.9 and stats.orbitMinY > 85,
+    string.format("orbit wc max %.2f min y %.1f", stats.orbitMaxWc, stats.orbitMinY)) and all end
+say(string.format("flattest nose while wing-borne: %.0f deg above horizontal", math.deg(math.asin(math.max(-1, math.min(1, stats.minNoseUp))))))
 all = check("wing: out and back", marks["arrived out"] ~= nil and marks["arrived back"] ~= nil) and all
 all = check("wing: fully wing-borne (wc 1)", stats.maxWc > 0.95, string.format("wc max %.2f, %.0f s over 0.3, top speed %.1f b/s",
     stats.maxWc, stats.wingSecs, stats.maxVh)) and all
@@ -312,5 +327,5 @@ all = check("restart refused while flying", evHas("RESTART asked by clarm 89: re
 all = check("restart while docked -> reboot", rebooted and evHas("RESTART asked by clarm 89: restarting")) and all
 all = check("never fell", stats.minY > HOME[2] - 3, string.format("min y %.1f", stats.minY)) and all
 all = check("flight log written", (function() for _, f in ipairs(files) do if f:find("flight") then return true end end end)(), table.concat(files, " ")) and all
-if not all or verbose then for _, e in ipairs(events) do if verbose or e:find("STRESS") or e:find("FUEL") or e:find("FAILSAFE") or e:find("MODE") or e:find("ERROR") then say("  " .. e) end end end
+if not all or verbose then for _, e in ipairs(events) do if verbose or e:find("STRESS") or e:find("FUEL") or e:find("FAILSAFE") or e:find("MODE") or e:find("WING") or e:find("ERROR") then say("  " .. e) end end end
 say(all and "ALL PASS" or "SOME FAILED")
