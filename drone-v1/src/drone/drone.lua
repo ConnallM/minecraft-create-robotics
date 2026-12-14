@@ -6,6 +6,7 @@
 -- Commands come from the station (dr_cmd) or the keyboard; both go through runCommand.
 package.path = "/?.lua;/?/init.lua;" .. package.path
 local V = require("vec")
+local HOVER_VMAX = 3.5      -- b/s horizontal, below ctl V_lo (4): no wing blend unless cfg.wingFlight
 local hw = require("hw")
 local A = require("aero")
 local E = require("est")
@@ -353,6 +354,19 @@ local function controlTick()
     handleRadio(s)
     N.linkAge = K.stationAge()
     local ref, open, planChanged = N.step(s, sens, hs, rpmHover())
+    -- hover-only until wing-borne flight is proven: the controller blends into wing flight
+    -- (banking the lift into turns) from ctl V_lo = 4 b/s, and the first time it did (an
+    -- 8 b/s orbit) it rolled the one-sided sails the wrong way and fell. cfg.wingFlight = true
+    -- lifts the cap.
+    if ref and ref.vcmd and not (D.cfg and D.cfg.wingFlight) then
+        ref.wcMax = 0
+        local vh = math.sqrt(ref.vcmd[1] ^ 2 + ref.vcmd[3] ^ 2)
+        if vh > HOVER_VMAX then
+            local k = HOVER_VMAX / vh
+            ref.vcmd = {ref.vcmd[1] * k, ref.vcmd[2], ref.vcmd[3] * k}
+            if ref.aff then ref.aff = {ref.aff[1] * k * k, ref.aff[2] * k * k, ref.aff[3] * k * k} end
+        end
+    end
     if N.propsBackwards then
         -- spin-up on the arm found thrust the wrong way: flip those props for good
         for _, i in ipairs(N.propsBackwards) do

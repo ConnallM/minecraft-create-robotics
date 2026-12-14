@@ -55,7 +55,7 @@ local function simCmd()
     return c
 end
 
-local stats = {maxLoadFrac = 0, overTicks = 0, minY = 1e9, maxAttDeg = 0, minPush = 0}
+local stats = {maxLoadFrac = 0, overTicks = 0, minY = 1e9, maxAttDeg = 0, minPush = 0, maxVh = 0, maxWc = 0}
 sublevel = {
     getLogicalPose = function()
         sleep(0.05)                                   -- a main-thread call: one game tick
@@ -143,6 +143,11 @@ CC.tick = function(T)
     N = N or package.loaded["nav"]
     if T - ping >= 1 then ping = T CC.deliver(ST, {cmd = "ping"}, "dr_cmd") end
     if not N then return end
+    if N.mode == "GOTO" or N.mode == "ORBIT" then
+        local C = package.loaded["ctl"]
+        stats.maxVh = math.max(stats.maxVh, math.sqrt(sim.v[1] ^ 2 + sim.v[3] ^ 2))
+        stats.maxWc = math.max(stats.maxWc, (C and C.dbg and C.dbg.wc) or 0)
+    end
     -- boots unlatched: PARKED, launch refused; the arm latches it -> DOCKED, connector powered
     if phase == "boot" and T > 0.5 then
         if N.mode == "PARKED" then mark("parked at boot") end
@@ -201,7 +206,11 @@ CC.tick = function(T)
     if phase == "flying" and N.mode == "HOLD" then mark("hold") phase = "hold" marks.holdT = T end
     if phase == "hold" and T > marks.holdT + 4 then cmd("goto 14 84 6") phase = "goto" end
     if phase == "goto" and N.mode == "HOLD" and N.goal then mark("arrived") phase = "arrived" marks.arrT = T end
-    if phase == "arrived" and T > marks.arrT + 2 then sim.capacity = 3 * ENGINE_SU mark("4 engines out") phase = "lowpower" marks.lpT = T end
+    if phase == "arrived" and T > marks.arrT + 2 then cmd("orbit 14 6 16 84") phase = "orbit" end
+    if phase == "orbit" and N.mode == "ORBIT" and not marks.orbitT then mark("orbiting") marks.orbitT = T end
+    if phase == "orbit" and marks.orbitT and T > marks.orbitT + 10 then cmd("hold") phase = "orbitdone" marks.odT = T end
+    if phase == "orbitdone" and T > marks.odT + 8 then marks.arrT = T - 2 phase = "arrived2" end
+    if phase == "arrived2" then sim.capacity = 3 * ENGINE_SU mark("4 engines out") phase = "lowpower" marks.lpT = T end
     if phase == "lowpower" and T > marks.lpT + 4 then hwst.coal = 3 mark("fuel drained") phase = "lowfuel" end
     if phase == "lowfuel" and N.after == "DOCKHOLD" then mark("rth") phase = "rth" end
     if phase == "rth" and N.mode == "DOCKHOLD" and N.ready then
@@ -254,6 +263,9 @@ all = check("released only with thrust forward", marks["released pushing forward
 all = check("launched (spin-up ready, released)", marks.ready ~= nil, marks.ready and string.format("ready at %.1fs", marks.ready) or "") and all
 all = check("hold after launch", marks.hold ~= nil) and all
 all = check("goto arrived", marks.arrived ~= nil) and all
+all = check("orbit flown", marks.orbiting ~= nil) and all
+all = check("hover-only: no wing blend (no cfg.wingFlight)", stats.maxWc == 0,
+    string.format("wc %.2f, top speed %.1f b/s", stats.maxWc, stats.maxVh)) and all
 all = check("never overstressed", stats.overTicks == 0, string.format("max load %.0f%% of capacity", stats.maxLoadFrac * 100)) and all
 all = check("low fuel -> RTH", marks.rth ~= nil) and all
 all = check("dock hold steady + latched", marks["steady at dock"] ~= nil) and all

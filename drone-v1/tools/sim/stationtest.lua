@@ -76,7 +76,7 @@ local function droneTele(T)
     nextTele = T + 0.2
     local sp = math.sqrt(d.v[1] ^ 2 + d.v[2] ^ 2 + d.v[3] ^ 2)
     CC.deliver(DRONE, {id = DRONE, mode = d.mode, status = "fake", ready = d.ready, p = {d.p[1], d.p[2], d.p[3]},
-        v = {d.v[1], d.v[2], d.v[3]}, speed = sp, pitch = d.pitch, heading = 0, belly = 90, conn = d.conn, connRelay = true, home = d.home,
+        v = {d.v[1], d.v[2], d.v[3]}, speed = sp, pitch = d.pitch, att = d.att, heading = 0, belly = 90, conn = d.conn, connRelay = true, home = d.home,
         connP = {d.p[1] + 1, d.p[2], d.p[3]},
         dockConn = (function() local h = d.dockPt or d.home.dock return {h[1] + 1, h[2], h[3], 1, 0, 0} end)(),
         rot = d.rot, rpm = d.rot, el = {0, 0}, elm = {1, -1}, link = d.lastPing and (T - d.lastPing),
@@ -193,6 +193,7 @@ end
 if remote then
     CC.lines = {{1, "help"}, {165, "quit"}}
     local stage = 0
+    local tumbleAt
     local t2 = CC.tick
     CC.tick = function(T)
         t2(T)
@@ -203,6 +204,13 @@ if remote then
         elseif stage == 1 and log:find("RDONE") then
             stage = 2
             CC.files["remote.cmd"] = "status\nlaunch\n"
+        elseif stage == 2 and log:find("RERR line 1") then
+            -- the drone tumbles during a wait: the script must stop before recover
+            stage = 3
+            CC.files["remote.cmd"] = "goto 60 80 -40\nwait 30\nrecover\n"
+            tumbleAt = T + 4
+        elseif stage == 3 and tumbleAt and T >= tumbleAt then
+            d.att, tumbleAt = 95, nil
         end
     end
 end
@@ -226,6 +234,8 @@ local checks = remote and {
     {"first script finished", has("RDONE script finished")},
     {"refusal ends the script", has("RERR line 1 'status': drone refused")},
     {"nothing after the refusal", select(2, log:gsub("drone #%d+: launch", "")) == 1},
+    {"tumble ends the script", has("RERR line 2 'wait 30': drone lost attitude")},
+    {"no recover after the tumble", select(2, log:gsub("JOB recover started", "")) == 1},
 } or {
     {"launch refused while parked", has("launch failed at 'checks': drone is PARKED")},
     {"dock by hand done", has("JOB dock done: docked")},

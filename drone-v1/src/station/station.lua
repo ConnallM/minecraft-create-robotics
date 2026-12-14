@@ -32,7 +32,8 @@
 --   drone commands wait for the drone's ack, arm lines for the arm to say done, launch /
 --   recover / dock for the whole sequence. A refusal or a failed sequence ends the script.
 -- Script-only lines:  wait <s>   waitfor <MODE> [timeout s]   (e.g. waitfor ORBIT 120)
---   # comment lines and blank lines are skipped. Typing stop or kill ends a running script;
+--   # comment lines and blank lines are skipped. The drone tumbling (attitude error > 60 deg for
+--   1.5 s) or going to KILL also ends it. Typing stop or kill ends a running script;
 --   a new remote.cmd replaces it. Logged in station.log as RCMD / RDONE / RERR.
 local G = require("log")
 local view = require("view")
@@ -654,6 +655,8 @@ end
 
 -- ---------------------------------------------------------------- remote scripts
 local REMOTE_FILE = "remote.cmd"
+local SCRIPT_ATT_MAX = 60     -- deg attitude error held 1.5 s while flying: the script stops
+local FLYING = {LAUNCH = true, HOLD = true, GOTO = true, ORBIT = true, DESCEND = true, DOCKHOLD = true}
 local function readRemote()
     if not fs.exists(REMOTE_FILE) then return nil end
     local h = fs.open(REMOTE_FILE, "r")
@@ -677,6 +680,7 @@ local function remoteLoop()
         end
         local gen = S.scriptGen
         local nextQ = nil
+        local badT, killOK = nil, false
         -- wait until pred() is true; ends the script on stop/kill, a new file or the timeout
         local function rwait(what, timeout, pred)
             local t0 = os.clock()
@@ -684,6 +688,14 @@ local function remoteLoop()
                 local r = pred()
                 if r then return r end
                 if S.scriptGen ~= gen then error({rfail = "stopped by hand"}, 0) end
+                -- the drone in trouble ends the script: nothing after it should run on a
+                -- drone that is tumbling or has been killed
+                local m, att = mode(), S.tele and S.tele.att
+                if FLYING[m] and att and att > SCRIPT_ATT_MAX then
+                    badT = badT or os.clock()
+                    if os.clock() - badT > 1.5 then error({rfail = string.format("drone lost attitude (%.0f deg off)", att)}, 0) end
+                else badT = nil end
+                if m == "KILL" and not killOK then error({rfail = "drone is in KILL"}, 0) end
                 local q = readRemote()
                 if q then nextQ = q error({rfail = "replaced by a new remote.cmd"}, 0) end
                 if timeout and os.clock() - t0 > timeout then error({rfail = what .. ": timed out after " .. timeout .. " s"}, 0) end
@@ -711,6 +723,7 @@ local function remoteLoop()
                 return
             end
             S.lastJob = nil
+            if c == "kill" then killOK = true end
             local r = runLine(line)
             if not r then return end
             if r.busy then error({rfail = "busy with " .. r.busy}, 0) end

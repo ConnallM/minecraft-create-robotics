@@ -248,12 +248,13 @@ end
 
 -- ------------------------------------------------------------------ main update
 -- s: est state; ref = {vcmd = world v, aff = world accel ff (opt), belly = compass deg (opt),
---   amax (opt), Kv (opt), hold = true for position hold integral}
+--   amax (opt), Kv (opt), hold = true for position hold integral, wcMax (opt) = cap on the
+--   hover->wing blend, 0 = hover-only whatever the speed}
 -- returns cmd = {rpm = {..}, dir = {{body dir},{..}}, el = {deg, deg}, T = {..}} and debug
 function C.update(s, ref, dt)
     local P = C.P
     local m, g = A.mass, 11
-    local wc = V.smoothstep(s.speed, P.V_lo, P.V_hi)
+    local wc = math.min(V.smoothstep(s.speed, P.V_lo, P.V_hi), ref.wcMax or 1)   -- wcMax 0: hover-only
     local Kv = ref.Kv or (P.Kv + (P.Kv_cruise - P.Kv) * wc)
     local ev = V.sub(ref.vcmd, s.v)
     -- integral only while holding a point, close to it and with the attitude settled
