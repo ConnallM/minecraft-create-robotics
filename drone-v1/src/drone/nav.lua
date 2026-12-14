@@ -160,6 +160,7 @@ function N.command(c, s)
             return false, string.format("fuel for %.0f s only (need %d; 'launch force' to go anyway)", N.fuelSecs, N.P.fuelLaunch)
         end
         N.launchP0 = here and V.copy(here)
+        N.rotPrev, N.rotSteadyT, N.ready = nil, nil, false
         N.abortMsg = nil
         setMode("PRELAUNCH", "command")
         return true, "spinning up"
@@ -314,9 +315,22 @@ function N.step(s, sens, hwS, rpmHover)
                 return nil, {rpm = {0, 0}, el = {0, 0}, off = true}
             end
         end
-        local rot1 = hwS and hwS.props[1].rpm or r
-        local rot2 = hwS and hwS.props[2].rpm or r
-        N.ready = frac >= 1 and math.abs(math.abs(rot1) - r) < 3 and math.abs(math.abs(rot2) - r) < 3
+        -- ready = full command sent and both props have stopped speeding up. The gyro's
+        -- getRotationSpeed is not the shaft rpm (in game it reads 0.3x the RSC's speed), so
+        -- compare it with itself, not with r.
+        local rot1 = math.abs(hwS and hwS.props[1].rpm or r)
+        local rot2 = math.abs(hwS and hwS.props[2].rpm or r)
+        local now = os.clock()
+        local pr = N.rotPrev
+        if not pr or math.abs(rot1 - pr[1]) > 0.3 or math.abs(rot2 - pr[2]) > 0.3 then
+            N.rotPrev = {rot1, rot2} N.rotSteadyT = now
+        end
+        local turning = rot1 > 0.05 * r and rot2 > 0.05 * r and math.abs(rot1 - rot2) < 0.1 * math.max(rot1, rot2)
+        local was = N.ready
+        N.ready = frac >= 1 and turning and now - (N.rotSteadyT or now) >= 0.5
+        if N.ready and not was then
+            log("LAUNCH", "props steady: cmd %.0f rpm, gyro reads %.1f / %.1f (x%.2f)", r, rot1, rot2, (rot1 + rot2) / (2 * r))
+        end
         N.status = N.ready and "ready - release me" or string.format("spinning up %.0f%%", frac * 100)
         if not connected and el > 1 and s then
             log("LAUNCH", "released at %.1f %.1f %.1f", s.p[1], s.p[2], s.p[3])

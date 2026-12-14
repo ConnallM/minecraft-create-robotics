@@ -85,7 +85,7 @@ for i = 1, 4 do add("rsc_" .. i, "Create_RotationSpeedController", rsc(i)) add("
 for i = 1, 2 do
     add("gyro_" .. i, "gyroscopic_propeller_bearing", {
         setManualTarget = function(t) hwst.dir[i] = V.unit({t[1], t[2], t[3]}, {1, 0, 0}) end,
-        getRotationSpeed = function() return sim.rpm[i] end, getThrust = function() return sim.thrust and sim.thrust[i] or 0 end,
+        getRotationSpeed = function() return 0.3 * sim.rpm[i] end,     -- in game the gyro reads 0.3x the shaft rpm getThrust = function() return sim.thrust and sim.thrust[i] or 0 end,
         getTiltAngle = function() return 0 end, getBlockNormal = function() return {1, 0, 0} end,
         getThrustVector = function() return {1, 0, 0} end,     -- along the facing whichever way it spins
         getStressImpact = function() return 2 * (model.props[i].sails or 8) end, isOverstressed = function() return sim.over end,
