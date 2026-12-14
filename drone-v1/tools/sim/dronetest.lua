@@ -37,6 +37,7 @@ local function thrustSign(i) return V.sign(hwst.rsc[i]) * hwst.hand[i] end
 local sim
 sim = FS.new{srcdir = SRCDIR, model = model, elZero = {0, 0}, pos = HOME, q = NOSE_UP,
              capacity = 7 * ENGINE_SU, ground = 40,
+             truthParams = FLAG.weaksails and {kA = 0.6} or nil,    -- in game the sails gave ~0.64x the mod's numbers
              elevRpm = function(i, err) return sim.cmd.erpm and sim.cmd.erpm[i] or 0 end}   -- same tick as the props
 
 local function simCmd()
@@ -55,7 +56,8 @@ local function simCmd()
     return c
 end
 
-local stats = {maxLoadFrac = 0, overTicks = 0, minY = 1e9, maxAttDeg = 0, minPush = 0, maxVh = 0, maxWc = 0}
+local stats = {maxLoadFrac = 0, overTicks = 0, minY = 1e9, maxAttDeg = 0, minPush = 0, maxVh = 0, maxWc = 0,
+    minDorsalUp = 1, wingSecs = 0, wingMinY = 1e9}
 sublevel = {
     getLogicalPose = function()
         sleep(0.05)                                   -- a main-thread call: one game tick
@@ -118,7 +120,8 @@ CC.files["drone.cfg"] = textutils.serialise({
     props = {{motor = "rsc_1", gyro = "gyro_1", sign = 1, relay = "relay_1"}, {motor = "rsc_2", gyro = "gyro_2", sign = 1, relay = "relay_2"}},
     elevons = {{motor = "rsc_3", spring = "spring_1", bearing = "bearing_1", relay = "relay_3", sign = 1},
                {motor = "rsc_4", spring = "spring_2", bearing = "bearing_2", relay = "relay_4", sign = 1}},
-    connector = "connector_0", connRelay = "relay_c", sensors = {}, gyroTilt = FLAG.cfgtilt and -1 or nil})
+    connector = "connector_0", connRelay = "relay_c", sensors = {}, gyroTilt = FLAG.cfgtilt and -1 or nil,
+    wingFlight = FLAG.wing or nil})
 
 -- ---------------------------------------------------------------- the station + the arm (scripted)
 local ST = 200
@@ -146,7 +149,14 @@ CC.tick = function(T)
     if N.mode == "GOTO" or N.mode == "ORBIT" then
         local C = package.loaded["ctl"]
         stats.maxVh = math.max(stats.maxVh, math.sqrt(sim.v[1] ^ 2 + sim.v[3] ^ 2))
-        stats.maxWc = math.max(stats.maxWc, (C and C.dbg and C.dbg.wc) or 0)
+        local wcNow = (C and C.dbg and C.dbg.wc) or 0
+        stats.maxWc = math.max(stats.maxWc, wcNow)
+        -- wing-borne: the sails lift toward the dorsal (+y) only, so it must face up
+        if wcNow > 0.3 then
+            stats.minDorsalUp = math.min(stats.minDorsalUp, V.qrot(sim.q, {0, 1, 0})[2])
+            stats.wingSecs = stats.wingSecs + 0.05
+            if phase == "wingout" or phase == "wingback" then stats.wingMinY = math.min(stats.wingMinY, sim.p[2]) end
+        end
     end
     -- boots unlatched: PARKED, launch refused; the arm latches it -> DOCKED, connector powered
     if phase == "boot" and T > 0.5 then
@@ -206,7 +216,20 @@ CC.tick = function(T)
     if phase == "flying" and N.mode == "HOLD" then mark("hold") phase = "hold" marks.holdT = T end
     if phase == "hold" and T > marks.holdT + 1 and not marks.flyRestart then
         marks.flyRestart = T CC.deliver(89, {from = 89, by = "clarm"}, "dr_restart") end      -- refused: flying
-    if phase == "hold" and T > marks.holdT + 4 then cmd("goto 14 84 6") phase = "goto" end
+    if FLAG.wing then
+        -- hover -> wing -> hover: a long goto (cruise) straight out on the DORSAL side (the
+        -- worst start: belly facing away from the way to go), then back, then the usual RTH
+        if phase == "hold" and T > marks.holdT + 4 then
+            local E = package.loaded["est"]
+            local b = (E and E.s and E.s.belly) or 0
+            local cv = {math.sin(math.rad(b)), 0, -math.cos(math.rad(b))}
+            marks.out = {sim.p[1] - 90 * cv[1], 90, sim.p[3] - 90 * cv[3]}
+            cmd(string.format("goto %.0f %.0f %.0f", marks.out[1], marks.out[2], marks.out[3])) phase = "wingout"
+        end
+        if phase == "wingout" and N.mode == "HOLD" and N.goal then mark("arrived out") phase = "wingturn" marks.arrT = T end
+        if phase == "wingturn" and T > marks.arrT + 3 then cmd("goto 10 90 10") phase = "wingback" end
+        if phase == "wingback" and N.mode == "HOLD" and N.goal then mark("arrived back") marks.arrT = T - 2 phase = "arrived2" end
+    elseif phase == "hold" and T > marks.holdT + 4 then cmd("goto 14 84 6") phase = "goto" end
     if phase == "goto" and N.mode == "HOLD" and N.goal then mark("arrived") phase = "arrived" marks.arrT = T end
     if phase == "arrived" and T > marks.arrT + 2 then cmd("orbit 14 6 16 84") phase = "orbit" end
     if phase == "orbit" and N.mode == "ORBIT" and not marks.orbitT then mark("orbiting") marks.orbitT = T end
@@ -231,7 +254,7 @@ setmetatable(_G, {__index = function(_, k)
 end})
 local rebooted = false
 os.reboot = function() rebooted = true end
-local ok, err = CC.run(function() dofile(SRCDIR .. "drone.lua") end, 240)
+local ok, err = CC.run(function() dofile(SRCDIR .. "drone.lua") end, FLAG.wing and 360 or 240)
 setmetatable(_G, nil)
 say(string.format("run ended: %s %s at T=%.1f", tostring(ok), tostring(err), CC.T))
 
@@ -267,10 +290,19 @@ all = check("flipped signs saved to drone.cfg", marks["flipped signs saved"] ~= 
 all = check("released only with thrust forward", marks["released pushing forward"] ~= nil) and all
 all = check("launched (spin-up ready, released)", marks.ready ~= nil, marks.ready and string.format("ready at %.1fs", marks.ready) or "") and all
 all = check("hold after launch", marks.hold ~= nil) and all
+if FLAG.wing then
+all = check("wing: kept height wing-borne (cruise alt 90, max 5 below)", stats.wingMinY > 85, string.format("min y %.1f", stats.wingMinY)) and all
+all = check("wing: out and back", marks["arrived out"] ~= nil and marks["arrived back"] ~= nil) and all
+all = check("wing: fully wing-borne (wc 1)", stats.maxWc > 0.95, string.format("wc max %.2f, %.0f s over 0.3, top speed %.1f b/s",
+    stats.maxWc, stats.wingSecs, stats.maxVh)) and all
+all = check("wing: never upside down (dorsal not down) wing-borne", stats.minDorsalUp > -0.2,
+    string.format("min dorsal.up %.2f", stats.minDorsalUp)) and all
+else
 all = check("goto arrived", marks.arrived ~= nil) and all
 all = check("orbit flown", marks.orbiting ~= nil) and all
 all = check("hover-only: no wing blend (no cfg.wingFlight)", stats.maxWc == 0,
     string.format("wc %.2f, top speed %.1f b/s", stats.maxWc, stats.maxVh)) and all
+end
 all = check("never overstressed", stats.overTicks == 0, string.format("max load %.0f%% of capacity", stats.maxLoadFrac * 100)) and all
 all = check("low fuel -> RTH", marks.rth ~= nil) and all
 all = check("dock hold steady + latched", marks["steady at dock"] ~= nil) and all

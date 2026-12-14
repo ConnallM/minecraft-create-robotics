@@ -6,6 +6,9 @@
 -- Commands come from the station (dr_cmd) or the keyboard; both go through runCommand.
 package.path = "/?.lua;/?/init.lua;" .. package.path
 local V = require("vec")
+local WING_TURN_LEAD = 25     -- deg: belly asked this far ahead of where it is while turning to the travel direction
+local WING_LINEUP_DEG = 30    -- deg: belly within this of the travel direction before speeding up to wing flight
+local WING_LINEUP_V = 1.5     -- b/s horizontal while lining up
 local HOVER_VMAX = 3.5      -- b/s horizontal, below ctl V_lo (4): no wing blend unless cfg.wingFlight
 local hw = require("hw")
 local A = require("aero")
@@ -373,11 +376,40 @@ local function controlTick()
     -- (banking the lift into turns) from ctl V_lo = 4 b/s, and the first time it did (an
     -- 8 b/s orbit) it rolled the one-sided sails the wrong way and fell. cfg.wingFlight = true
     -- lifts the cap.
-    if ref and ref.vcmd and not (D.cfg and D.cfg.wingFlight) then
+    -- wing flight (cfg.wingFlight): only speed up past hover speed once the belly faces the
+    -- way to go (nav turns it there), so pitching over brings the lift side (dorsal) up.
+    -- Checked below wing speed only: once wing-borne the dorsal faces up, not backwards.
+    local lineUp = false
+    local wing = ref and ref.vcmd and D.cfg and D.cfg.wingFlight
+    local sh = math.sqrt(s.v[1] ^ 2 + s.v[3] ^ 2)                -- horizontal: a climb isn't wing speed
+    local wantBelly = wing and ref.belly
+    if wing and ref.belly and not D.wingGo then
+        -- turning in a hover (about the nose) is slow (~5 deg/s in the sim): ask for at most
+        -- WING_TURN_LEAD past where the belly is, not a 180 at once
+        local d = ((ref.belly - s.belly + 540) % 360) - 180
+        ref.belly = (s.belly + math.max(-WING_TURN_LEAD, math.min(WING_TURN_LEAD, d)) + 360) % 360
+    end
+    -- latched: cleared only once lined up, and only re-armed back at hover speed (wing-borne,
+    -- the dorsal faces up and this test means nothing)
+    if sh < 3 then D.wingGo = false end
+    if wing and not D.wingGo then
+        local vh = math.sqrt(ref.vcmd[1] ^ 2 + ref.vcmd[3] ^ 2)
+        if vh > HOVER_VMAX and wantBelly then
+            -- the belly nav wants (the leg / orbit direction, steady) vs where it points
+            local off = math.abs(((wantBelly - s.belly + 540) % 360) - 180)
+            local fwd = -math.cos(math.rad(off))                                    -- dorsal . travel
+            lineUp = off > WING_LINEUP_DEG
+            if not lineUp then D.wingGo = true end
+            if lineUp ~= D.lineUp then ev("WING", "%s (dorsal.travel %.2f)", lineUp and "lining up: hover speed until the belly faces the way to go" or "lined up: speeding up", fwd) end
+        end
+    end
+    D.lineUp = lineUp
+    if ref and ref.vcmd and (lineUp or not (D.cfg and D.cfg.wingFlight)) then
         ref.wcMax = 0
         local vh = math.sqrt(ref.vcmd[1] ^ 2 + ref.vcmd[3] ^ 2)
-        if vh > HOVER_VMAX then
-            local k = HOVER_VMAX / vh
+        local vcap = lineUp and WING_LINEUP_V or HOVER_VMAX                       -- creep while turning
+        if vh > vcap then
+            local k = vcap / vh
             ref.vcmd = {ref.vcmd[1] * k, ref.vcmd[2], ref.vcmd[3] * k}
             if ref.aff then ref.aff = {ref.aff[1] * k * k, ref.aff[2] * k * k, ref.aff[3] * k * k} end
         end

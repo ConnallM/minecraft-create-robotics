@@ -21,9 +21,12 @@ local C = {}
 
 C.P = {
     Kv = 1.6, Kv_cruise = 0.9, Ki = 0.8, Ki_h = 0.3, Imax = 4.0, Ivel = 4, Iatt = 10,
-    amax_hover = 6, amax_cruise = 9,
+    amax_hover = 6, amax_cruise = 4,       -- cruise: gentle - the sails carry only ~1/4 of the weight
     V_lo = 4, V_hi = 9,                    -- airspeed blend hover -> cruise (b/s)
-    aoa_max = 30,                          -- deg between nose and flight path in fast cruise
+    aoa_max = 90,                          -- deg between nose and flight path in fast cruise (the sails
+                                           -- lift the same at any angle - no stall - so only "not backwards";
+                                           -- 30 held the nose to the path while the props still carried
+                                           -- most of the weight and dived it into the ground in the sim)
     aoa_speed = {12, 18},                  -- the aoa limit fades in between these airspeeds (b/s);
                                            -- below them the nose is free to flare up (tail-sitter slow-down)
     newton = 4,                            -- attitude solve iterations per tick

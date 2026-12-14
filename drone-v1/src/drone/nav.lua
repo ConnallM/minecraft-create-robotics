@@ -23,7 +23,8 @@ local N = {}
 N.P = {
     hopMax = 40,            -- blocks: shorter moves are flown in hover
     vHover = 5,             -- b/s hover translation speed
-    vCruise = 20,           -- b/s
+    vCruise = 12,           -- b/s (drone.cfg nav = {vCruise = ..}): past ctl V_hi (9) = fully wing-borne; the sails
+                            -- lift ~1/4 of the weight at 12, so the props still carry the rest
     cruiseAltMin = 0,       -- set from cfg (absolute y)
     climbRate = 3,          -- b/s vertical
     decel = 2.5,            -- b/s^2 planned slow-down in cruise
@@ -86,6 +87,15 @@ local function horiz(a) return {a[1], 0, a[3]} end
 local function hdist(a, b) local dx, dz = b[1] - a[1], b[3] - a[3] return math.sqrt(dx * dx + dz * dz) end
 local function compassOf(v) return (math.deg(math.atan2(v[1], -v[3])) + 360) % 360 end
 local function compassVec(deg) local r = math.rad(deg) return {math.sin(r), 0, -math.cos(r)} end
+-- A tail-sitter goes wing-borne by pitching its nose toward the way it flies. The wing sails
+-- lift on their dorsal side only: with the BELLY facing the way to go, that pitch brings the
+-- dorsal up; facing away, it ends upside down (the orbit crash). So anything flown fast keeps
+-- the belly toward its travel direction (horizontal), else `fallback`.
+local function travelBelly(d, fallback)
+    if not d or math.sqrt(d[1] * d[1] + d[3] * d[3]) < 0.5 then return fallback end
+    return compassOf(d)
+end
+N.travelBelly = travelBelly
 
 -- Where to dock: the saved dock point, or one the arm asked for (dockat: the arm
 -- couldn't reach the saved one, or a docking there failed). nil = none set.
@@ -408,7 +418,7 @@ function N.step(s, sens, hwS, rpmHover)
         local climb, cap = lookAhead(s, sens)
         if cap then spd = math.min(spd, cap) end
         N.status = string.format("orbit r=%.0f (%.0f)", o.r, rl)
-        return {vcmd = {dir[1] * spd, vy + climb, dir[3] * spd}, belly = s.belly,
+        return {vcmd = {dir[1] * spd, vy + climb, dir[3] * spd}, belly = travelBelly(dir, s.belly),
                 aff = V.scale(radial, -spd * spd / math.max(o.r, 1))}
     end
 
@@ -447,7 +457,9 @@ function N.step(s, sens, hwS, rpmHover)
         if N.phase == "climb" then
             local tgt = {s.p[1], N.alt, s.p[3]}
             N.climbFrom = N.climbFrom or V.copy(s.p)
-            local ref = hoverTo(s, {N.climbFrom[1], N.alt, N.climbFrom[3]}, s.belly, P.climbRate)
+            -- turn the belly toward the first leg while climbing: cruise starts lined up
+            local ref = hoverTo(s, {N.climbFrom[1], N.alt, N.climbFrom[3]},
+                travelBelly(V.sub(N.path[1], s.p), s.belly), P.climbRate)
             if math.abs(s.p[2] - N.alt) < 2 then N.phase, N.climbFrom = "cruise", nil N.legFrom = {s.p[1], N.alt, s.p[3]} end
             N.status = string.format("climbing to %.0f", N.alt)
             return ref, nil, changed
@@ -475,7 +487,7 @@ function N.step(s, sens, hwS, rpmHover)
                 N.apBelly = s.speed > 2 and compassOf(s.v) or s.belly
             end
             N.status = string.format("cruise leg %d/%d, %.0f to go at %.0f", N.leg, #N.path, rem, vmax)
-            return {vcmd = vc, belly = s.belly}, nil, changed
+            return {vcmd = vc, belly = travelBelly(V.sub(b, a), s.belly)}, nil, changed
         end
         if N.phase == "approach" then
             local tgt = {g[1], gy or N.alt, g[3]}
