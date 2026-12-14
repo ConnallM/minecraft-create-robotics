@@ -76,7 +76,7 @@ sublevel = {
         end
         if sim.load and sim.capacity then stats.maxLoadFrac = math.max(stats.maxLoadFrac, sim.load / sim.capacity) end
         stats.overTicks = sim.overTicks
-        stats.minY = math.min(stats.minY, sim.p[2])
+        if sim.p[2] < stats.minY then stats.minY, stats.minYt = sim.p[2], sim.t end
         return pose
     end,
     getMass = function() return model.mass end,
@@ -360,7 +360,7 @@ all = check("spun down to DOCKED", marks.docked ~= nil) and all
 local function evHas(pat) for _, e in ipairs(events) do if e:find(pat) then return true end end return false end
 all = check("restart refused while flying", evHas("RESTART asked by clarm 89: refused, not while flying")) and all
 all = check("restart while docked -> reboot", rebooted and evHas("RESTART asked by clarm 89: restarting")) and all
-all = check("never fell", stats.minY > HOME[2] - 3, string.format("min y %.1f", stats.minY)) and all
+all = check("never fell", stats.minY > HOME[2] - 3, string.format("min y %.1f at t %.1f", stats.minY, stats.minYt or -1)) and all
 all = check("flight log written", (function() for _, f in ipairs(files) do if f:find("flight") then return true end end end)(), table.concat(files, " ")) and all
 if not all or verbose or FLAG.events then for _, e in ipairs(events) do if verbose or e:find("STRESS") or e:find("FUEL") or e:find("FAILSAFE") or e:find("MODE") or e:find("WING") or e:find("ERROR") then say("  " .. e) end end end
 say(all and "ALL PASS" or "SOME FAILED")
