@@ -476,14 +476,16 @@ local function orientNow()
 end
 function M.orient() return droneObstacles(orientNow) end
 
--- The launch spot (launch.cfg on this computer): {p = connector centre (world), u = facing out}.
+-- The launch spot (launch.cfg on this computer): {q = {J1..J5}} - a fixed arm pose holding the
+-- connector level, J6 turned each launch to point the nose up (connector on the tool axis) -
+-- or {p = connector centre (world), u = facing out} (solved by IK each time).
 M.LAUNCH_FILE = "launch.cfg"
 local function loadSpot()
     if not fs.exists(M.LAUNCH_FILE) then return nil end
     local f = fs.open(M.LAUNCH_FILE, "r")
     local t = f and textutils.unserialise(f.readAll() or "")
     if f then f.close() end
-    if type(t) == "table" and type(t.p) == "table" and type(t.u) == "table" then return t end
+    if type(t) == "table" and ((type(t.p) == "table" and type(t.u) == "table") or type(t.q) == "table") then return t end
 end
 
 -- launchpose [find]: move the held ship to the launch spot, nose straight up, along a
@@ -494,6 +496,25 @@ local function launchPoseNow(find)
     if not h then return false, why0 end
     local a = {q0 = h.q0, face = h.face, noseB = h.noseB, box = h.box, axis = SHOULDER}
     local spot = loadSpot()
+    if find == "set" then
+        -- launchpose set: the arm's pose now (J1..J5) is the launch pose from now on
+        spot = {q = {h.q0[1], h.q0[2], h.q0[3], h.q0[4], h.q0[5]}}
+        local f = fs.open(M.LAUNCH_FILE, "w")
+        if f then f.write(textutils.serialise(spot)) f.close() end
+        C.LOG("LAUNCHPOSE set q=%.2f,%.2f,%.2f,%.2f,%.2f", h.q0[1], h.q0[2], h.q0[3], h.q0[4], h.q0[5])
+        return true, string.format("launch pose saved: %.1f %.1f %.1f %.1f %.1f", h.q0[1], h.q0[2], h.q0[3], h.q0[4], h.q0[5])
+    end
+    if spot and spot.q and not find then
+        -- fixed pose: J6 turns the nose up; one check, no search
+        local qL, why = ctow.launchFixed(a, spot.q, true)
+        if not qL then C.LOG("LAUNCHPOSE fail pose: %s", tostring(why)) return false, "the launch pose doesn't work for the ship as held: " .. tostring(why) end
+        local ok, why2 = ctow.jointMove(h.q0, {qL}, h.box, M.current, function(t) C.LOG("LAUNCHPOSE %s", t) end)
+        if not ok then C.LOG("LAUNCHPOSE fail move: %s", tostring(why2)) return false, "can't get there: " .. tostring(why2) end
+        local t2 = tiltAfter(h.held)
+        C.LOG("LAUNCHPOSE done tilt_after=%s", t2 and string.format("%.1f", t2) or "?")
+        if t2 then C.good(string.format("At the launch pose: nose %.1f deg from straight up.", t2)) end
+        return true, t2 and string.format("at the launch spot, nose %.1f deg from vertical", t2) or "at the launch spot"
+    end
     if find or not spot then
         if not find then C.LOG("LAUNCHPOSE fail no spot saved") return false, "no launch spot saved (launchpose find)" end
         task("Looking for a launch spot in front of the arm")
@@ -1054,7 +1075,10 @@ function M.dock(target, gap, opts)
                     rednet.send(a, {seq = b.seq, ok = true, msg = cmd == "orient" and "turning" or "moving to the launch spot"}, C.P .. "status")
                     local ok, why
                     if cmd == "orient" then ok, why = M.orient()
-                    else ok, why = M.launchPose(b.line:match("^%s*%S+%s+find") ~= nil) end
+                    else
+                        local arg = b.line:match("^%s*%S+%s+(%S+)")
+                        ok, why = M.launchPose(arg == "find" or (arg == "set" and "set") or nil)
+                    end
                     rednet.send(a, {seq = b.seq, done = true, ok = ok and true or false, msg = tostring(why)}, C.P .. "status")
                     status(string.format("DOCKED - holding the %s until 'release' (q leaves it attached) | docks %d", nameOf(beaconId), docks))
                 elseif cmd == "dyncal" then

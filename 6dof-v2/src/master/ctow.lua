@@ -779,6 +779,27 @@ function M.launchQ(a, spot, climb)
     return q
 end
 
+-- The fixed launch pose qf = {J1..J5}: J6 turned so the ship's nose points straight up,
+-- checked against the arm, the ground and obstacles (and room to climb). Returns q or nil, why.
+function M.launchFixed(a, qf, climb)
+    local q = {qf[1], qf[2], qf[3], qf[4], qf[5], 0}
+    q[6] = ik.rollFaceTo(q, a.noseB, UPW, a.q0[6])
+    q = unwrapNear(q, a.q0)
+    local nose = mv(kin.transforms(q)[6].R, a.noseB)
+    if nose[2] < math.cos(math.rad(3)) then
+        return nil, string.format("J6 can only get the nose to %.0f deg off vertical here (the tool axis isn't level?)", math.deg(math.acos(math.max(-1, math.min(1, nose[2])))))
+    end
+    local bad = kin.poseProblem(q) or M.hullProblem(q, a.box)
+    if bad then return nil, bad end
+    if climb then
+        for dy = 1, M.LAUNCH_CLIMB do
+            local b2 = M.hullProblem(q, a.box, {0, dy, 0})
+            if b2 then return nil, string.format("no room to climb (%d up: %s)", dy, b2) end
+        end
+    end
+    return q
+end
+
 -- Move the held ship q0 -> each pose in `targets` in turn, straight in joint space (no
 -- wrist flips on the way), every degree checked against the arm, the ground and obstacles.
 -- All legs are planned before anything moves; it stops at each via pose.

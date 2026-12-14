@@ -782,7 +782,7 @@ local HELP_ALL = {
     {"dockplan X Y Z DX DY DZ [pre] [avoid]", W_},
     {"dyncal <name>  measure + save dynamics with the held ship", W_},
     {"orient  turn the held ship nose-up (before a launch)", W_},
-    {"launchpose [find]  held ship to the launch spot", W_},
+    {"launchpose [set|find]  ship to launch pose / save now", W_},
     {"held drone  still latched after a clarm restart", W_},
     {" keep: hold on until release (station: cl6_cmd)", W_},
     {" tow: [free] [speed S] [nohull]  free=may tilt", W_},
@@ -1099,7 +1099,7 @@ local function runCommand(line, fromRemote)
             if not ok then err("orient: " .. tostring(why)) end
         elseif cmd == "launchpose" then
             -- launchpose [find]: move the held ship to the saved launch spot (find = look for one first)
-            local ok, why = cdock.launchPose(w[2] == "find")
+            local ok, why = cdock.launchPose(w[2] == "find" or (w[2] == "set" and "set") or nil)
             cdock.result = (ok and "" or "fail ") .. tostring(why)
             if ok then good(why) else err("launchpose: " .. tostring(why)) end
         elseif cmd == "dyncal" then
