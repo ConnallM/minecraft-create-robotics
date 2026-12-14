@@ -491,6 +491,13 @@ local function controlTick()
     elseif D.fw and quiet then D.fw.close() D.fw = nil end
     if N.mode ~= D.lastMode then
         if N.mode == "DOCKED" and D.lastMode and D.learn and SID.est.n > 100 then saveCfg() end
+        if N.mode == "LAUNCH" and D.lastMode == "PRELAUNCH" and E.s and D.cfg.dockAtLaunch ~= false then
+            -- just let go by the arm: dock back where it launched from (the arm's launch pose,
+            -- known good) - the same as a setdock here. drone.cfg dockAtLaunch = false keeps the old point.
+            local cp, cd = connectorWorld(E.s)
+            local ok, msg = N.command({cmd = "setdock", connP = cp, connD = cd}, E.s)
+            if ok then saveCfg() ev("DOCK", "dock point = launch point: %s", msg) end
+        end
         D.lastMode, D.modeT = N.mode, os.clock()
     end
     D.tickMs = math.floor((os.clock() - t0) * 1000)
