@@ -389,11 +389,13 @@ end
 
 -- Turn the held ship (dock ... keep) so its nose (the ux/uy/uz its beacon sends) points
 -- straight up, pivoting about the connectors. Returns ok, message.
-function M.orient()
+-- The held ship as it is now, for turning / moving it: a fresh beacon message (with its
+-- shape), the joint angles, its nose, its hull box checked against the arm, and the
+-- connector's centre and facing. Returns t or nil, why.
+local function heldNow(tag)
     local held = M.holding or M.kept
-    if not held then return false, "not holding anything (dock ... keep first)" end
-    if not C.isPowered() then return false, "no master power" end
-    -- a fresh beacon message from the held ship, with its shape
+    if not held then return nil, "not holding anything (dock ... keep first)" end
+    if not C.isPowered() then return nil, "no master power" end
     local msg
     local deadline = os.clock() + 2
     while os.clock() < deadline do
@@ -404,18 +406,17 @@ function M.orient()
             if not (m.hull and m.hull.o) or ctow.shapes[m.id] then break end
         end
     end
-    if not msg then return false, "no beacon from the held ship" end
-    local n = {msg.ux, msg.uy, msg.uz}
-    if not (n[1] and n[2] and n[3]) then return false, "the ship doesn't say which way its nose points" end
-    local tilt = math.deg(math.acos(math.max(-1, math.min(1, n[2] / math.max(1e-9, len(n))))))
+    if not msg then return nil, "no beacon from the held ship" end
+    local n = unit({msg.ux or 0, msg.uy or 0, msg.uz or 0})
+    if not (msg.ux and n) then return nil, "the ship doesn't say which way its nose points" end
+    local tilt = math.deg(math.acos(math.max(-1, math.min(1, n[2]))))
     C.sync(1)
     local q0 = {}
     for j = 1, 6 do
-        if not C.angles[j] then return false, "joint " .. j .. " angle unknown" end
+        if not C.angles[j] then return nil, "joint " .. j .. " angle unknown" end
         q0[j] = C.angles[j]
     end
-    if tilt < 1 then return true, string.format("already pointing up (%.1f deg off)", tilt) end
-    local pivot = connCentre(q0)
+    local pivot, f0 = connCentre(q0)
     local box, bwhy = ctow.hullBox(msg, q0)
     local pruned = 0
     if box and box.parts then box, pruned = ctow.pruneBox(q0, box) end
@@ -427,22 +428,120 @@ function M.orient()
     else
         C.warn("Not checking the ship's own shape (" .. tostring(bwhy) .. ").")
     end
-    C.LOG("ORIENT start tilt=%.1f n=%.3f,%.3f,%.3f box=%s pruned=%d", tilt, n[1], n[2], n[3], box and (box.parts and #box.parts or 1) or 0, pruned)
-    local ok, why = ctow.orient({q0 = q0, pivot = pivot, n = n, box = box, profile = M.current, axis = SHOULDER,
-        note = function(t) C.LOG("ORIENT %s", t) end})
-    if not ok then C.err("Can't turn the ship upright: " .. tostring(why)) C.LOG("ORIENT fail %s", tostring(why)) return false, why end
-    -- how did it end up?
-    local after
-    deadline = os.clock() + 2
+    C.LOG("%s start tilt=%.1f n=%.3f,%.3f,%.3f box=%s pruned=%d", tag, tilt, n[1], n[2], n[3], box and (box.parts and #box.parts or 1) or 0, pruned)
+    local R6 = kin.transforms(q0)[6].R
+    local noseB = {R6[1][1] * n[1] + R6[2][1] * n[2] + R6[3][1] * n[3], R6[1][2] * n[1] + R6[2][2] * n[2] + R6[3][2] * n[3],
+        R6[1][3] * n[1] + R6[2][3] * n[2] + R6[3][3] * n[3]}
+    return {held = held, msg = msg, n = n, tilt = tilt, q0 = q0, pivot = pivot, f0 = f0, box = box, noseB = noseB, face = face}
+end
+
+-- the held ship's nose, from a fresh beacon message: degrees off straight up
+local function tiltAfter(held)
+    local deadline = os.clock() + 2
     while os.clock() < deadline do
         local _, m = rednet.receive(C.P .. "track", deadline - os.clock())
-        if type(m) == "table" and m.id == held.id then after = m break end
+        if type(m) == "table" and m.id == held.id and m.uy then
+            return math.deg(math.acos(math.max(-1, math.min(1, m.uy / math.max(1e-9, len({m.ux, m.uy, m.uz}))))))
+        end
     end
-    local t2 = after and after.uy and math.deg(math.acos(math.max(-1, math.min(1, after.uy / math.max(1e-9, len({after.ux, after.uy, after.uz})))))) or nil
+end
+
+-- Drone work (orient, launchpose) ignores the datapack markers (platforms, points, shapes):
+-- they're cleared before the drone flies. The builds round the arm (worldobs.lua) still count.
+M.DRONE_MARKERS = false
+local function droneObstacles(fn)
+    local held = M.holding or M.kept
+    if M.DRONE_MARKERS or not (held and held.id == M.TARGETS.drone) then return fn() end
+    local saved, savedN = kin.obstacles, kin.nObstacles
+    local okL, list = pcall(dofile, "worldobs.lua")
+    kin.setObstacles(okL and type(list) == "table" and list or {}, ik.toSchem)
+    C.LOG("DRONEOBS markers ignored: %d build blocks kept (of %d)", kin.nObstacles, savedN or 0)
+    local r = table.pack(pcall(fn))
+    kin.obstacles, kin.nObstacles = saved, savedN
+    if not r[1] then error(r[2], 0) end
+    return table.unpack(r, 2, r.n)
+end
+
+local function orientNow()
+    local h, why0 = heldNow("ORIENT")
+    if not h then return false, why0 end
+    if h.tilt < 1 then return true, string.format("already pointing up (%.1f deg off)", h.tilt) end
+    local ok, why = ctow.orient({q0 = h.q0, pivot = h.pivot, f0 = h.f0, n = h.n, box = h.box, profile = M.current, axis = SHOULDER,
+        face = h.face, noseB = h.noseB, note = function(t) C.LOG("ORIENT %s", t) end})
+    if not ok then C.err("Can't turn the ship upright: " .. tostring(why)) C.LOG("ORIENT fail %s", tostring(why)) return false, why end
+    local t2 = tiltAfter(h.held)
     C.LOG("ORIENT done tilt_after=%s", t2 and string.format("%.1f", t2) or "?")
-    if t2 then C.good(string.format("Ship turned: nose %.1f deg from straight up (was %.0f).", t2, tilt)) end
+    if t2 then C.good(string.format("Ship turned: nose %.1f deg from straight up (was %.0f).", t2, h.tilt)) end
     return true, t2 and string.format("nose %.1f deg from vertical", t2) or "turned"
 end
+function M.orient() return droneObstacles(orientNow) end
+
+-- The launch spot (launch.cfg on this computer): {p = connector centre (world), u = facing out}.
+M.LAUNCH_FILE = "launch.cfg"
+local function loadSpot()
+    if not fs.exists(M.LAUNCH_FILE) then return nil end
+    local f = fs.open(M.LAUNCH_FILE, "r")
+    local t = f and textutils.unserialise(f.readAll() or "")
+    if f then f.close() end
+    if type(t) == "table" and type(t.p) == "table" and type(t.u) == "table" then return t end
+end
+
+-- launchpose [find]: move the held ship to the launch spot, nose straight up, along a
+-- joint-space path checked all the way. "find" looks for a spot in front of the arm first
+-- (clear of the arm, the ground and obstacles, with room to climb) and saves it.
+local function launchPoseNow(find)
+    local h, why0 = heldNow("LAUNCHPOSE")
+    if not h then return false, why0 end
+    local a = {q0 = h.q0, face = h.face, noseB = h.noseB, box = h.box, axis = SHOULDER}
+    local spot = loadSpot()
+    if find or not spot then
+        if not find then C.LOG("LAUNCHPOSE fail no spot saved") return false, "no launch spot saved (launchpose find)" end
+        task("Looking for a launch spot in front of the arm")
+        local t0 = os.clock()
+        local s2, tries = ctow.findLaunch(a)
+        C.LOG("LAUNCHPOSE find tries=%d t=%.1f %s", tries, os.clock() - t0,
+            s2 and string.format("deg=%d r=%d dy=%d p=%.1f,%.1f,%.1f", s2.deg, s2.r, s2.dy, s2.p[1], s2.p[2], s2.p[3]) or "none")
+        if not s2 then return false, "no clear launch spot in front of the arm" end
+        spot = s2
+        local f = fs.open(M.LAUNCH_FILE, "w")
+        if f then f.write(textutils.serialise(spot)) f.close() end
+        C.good(string.format("Launch spot saved: %d blocks out, %+d deg, connector at %.1f %.1f %.1f.", spot.r, spot.deg, spot.p[1], spot.p[2], spot.p[3]))
+    end
+    local qL, why = ctow.launchQ(a, spot, true)
+    if not qL then C.LOG("LAUNCHPOSE fail spot: %s", tostring(why)) return false, "the launch spot doesn't work for the ship as held: " .. tostring(why) end
+    -- straight there, else by way of a nose-up pose: lifted where it is, above the spot, or
+    -- above half way; the first route whose every leg is clear
+    local here = {p = h.pivot, u = h.f0}
+    local mid = {p = mul(add(h.pivot, spot.p), 0.5), u = spot.u}
+    local function up(sp, k) return {p = add(sp.p, {0, k, 0}), u = sp.u} end
+    local routes = {{}}
+    for _, k in ipairs({2, 4, 6}) do routes[#routes + 1] = {up(here, k)} end
+    for _, k in ipairs({3, 6}) do routes[#routes + 1] = {up(spot, k)} end
+    for _, k in ipairs({3, 6}) do routes[#routes + 1] = {up(mid, k)} end
+    for _, k in ipairs({4, 6}) do routes[#routes + 1] = {up(here, k), up(spot, k)} end
+    local ok, why2, tried = false, "no route", 0
+    for _, r in ipairs(routes) do
+        local targets, bad = {}, nil
+        for _, sp in ipairs(r) do
+            local qv, vwhy = ctow.launchQ(a, sp, false)
+            if not qv then bad = vwhy break end
+            targets[#targets + 1] = qv
+        end
+        if not bad then
+            targets[#targets + 1] = qL
+            tried = tried + 1
+            ok, why2 = ctow.jointMove(h.q0, targets, h.box, M.current, function(t) C.LOG("LAUNCHPOSE %s", t) end)
+            if ok or why2 == "stopped" then break end
+            C.LOG("LAUNCHPOSE route %d via: %s", #targets - 1, tostring(why2))
+        end
+    end
+    if not ok then C.LOG("LAUNCHPOSE fail move: %s", tostring(why2)) return false, "can't get there: " .. tostring(why2) end
+    local t2 = tiltAfter(h.held)
+    C.LOG("LAUNCHPOSE done tilt_after=%s", t2 and string.format("%.1f", t2) or "?")
+    if t2 then C.good(string.format("At the launch spot: nose %.1f deg from straight up.", t2)) end
+    return true, t2 and string.format("at the launch spot, nose %.1f deg from vertical", t2) or "at the launch spot"
+end
+function M.launchPose(find) return droneObstacles(function() return launchPoseNow(find) end) end
 
 -- ---------- streaming ----------
 local streaming = false
@@ -949,10 +1048,13 @@ function M.dock(target, gap, opts)
                 elseif cmd == "stop" then
                     rednet.send(a, {seq = b.seq, ok = true, msg = "stopping (kept attached)"}, C.P .. "status")
                     e, a = "key", keys.q
-                elseif cmd == "orient" then
-                    -- turn the held ship so its nose points straight up (the drone before a launch)
-                    rednet.send(a, {seq = b.seq, ok = true, msg = "turning"}, C.P .. "status")
-                    local ok, why = M.orient()
+                elseif cmd == "orient" or cmd == "launchpose" then
+                    -- orient: turn the held ship so its nose points straight up; launchpose [find]:
+                    -- move it to the launch spot (the drone before a launch)
+                    rednet.send(a, {seq = b.seq, ok = true, msg = cmd == "orient" and "turning" or "moving to the launch spot"}, C.P .. "status")
+                    local ok, why
+                    if cmd == "orient" then ok, why = M.orient()
+                    else ok, why = M.launchPose(b.line:match("^%s*%S+%s+find") ~= nil) end
                     rednet.send(a, {seq = b.seq, done = true, ok = ok and true or false, msg = tostring(why)}, C.P .. "status")
                     status(string.format("DOCKED - holding the %s until 'release' (q leaves it attached) | docks %d", nameOf(beaconId), docks))
                 elseif cmd == "dyncal" then

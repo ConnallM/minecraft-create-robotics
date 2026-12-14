@@ -97,6 +97,11 @@ local function armCmd(m, from)
             reply({done = true, ok = true, msg = "done"})
         else reply({ok = true, msg = "running"}) d.conn = false reply({done = true, ok = true, msg = "done"}) end
     elseif c == "stop" then reply({ok = true, msg = "stopping"}) arm.busy = false arm.job = nil
+    elseif c == "launchpose" then
+        -- with a spot saved (remote run): the drone ends nose-up there in 2 s; without: refused
+        arm.launchposes = (arm.launchposes or 0) + 1
+        if arm.spot then reply({ok = true, msg = "moving"}) arm.orientSeq, arm.orientT, arm.lpMsg = m.seq, CC.T, "at the launch spot, nose 0.2 deg from vertical"
+        else reply({ok = true, msg = "moving"}) reply({done = true, ok = false, msg = "no launch spot saved (launchpose find)"}) end
     elseif c == "orient" then
         -- the arm turns the held drone nose-up (2 s); handled in its hold loop, busy or not
         reply({ok = true, msg = "turning"})
@@ -125,8 +130,8 @@ local nextBeat = 0
 local function armTick(T)
     if arm.orientSeq and T - arm.orientT > 2 then
         d.pitch = 89.7
-        CC.deliver(ARM, {seq = arm.orientSeq, done = true, ok = true, msg = "nose 0.3 deg from vertical"}, "cl6_status")
-        arm.orientSeq = nil
+        CC.deliver(ARM, {seq = arm.orientSeq, done = true, ok = true, msg = arm.lpMsg or "nose 0.3 deg from vertical"}, "cl6_status")
+        arm.orientSeq, arm.lpMsg = nil, nil
     end
     if T >= 40 and not arm.failArmed then arm.failArmed, arm.failNext = true, true end   -- recover's first try fails
     if arm.job == "dock" and arm.failThis and T - arm.jt > 6 then
@@ -191,6 +196,7 @@ CC.tick = function(T)
 end
 
 if remote then
+    arm.spot = true
     CC.lines = {{1, "help"}, {165, "quit"}}
     local stage = 0
     local tumbleAt
@@ -234,6 +240,7 @@ local checks = remote and {
     {"first script finished", has("RDONE script finished")},
     {"refusal ends the script", has("RERR line 1 'status': drone refused")},
     {"nothing after the refusal", select(2, log:gsub("drone #%d+: launch", "")) == 1},
+    {"launch went to the launch spot, no orient", has("launch: at the launch spot") and (arm.orients or 0) == 0},
     {"tumble ends the script", has("RERR line 2 'wait 30': drone lost attitude")},
     {"no recover after the tumble", select(2, log:gsub("JOB recover started", "")) == 1},
 } or {
@@ -241,6 +248,7 @@ local checks = remote and {
     {"dock by hand done", has("JOB dock done: docked")},
     {"header PARKED > not yet > DOCKED", false},
     {"launch done", has("JOB launch done")},
+    {"no spot: launchpose refused -> orient fallback", has("no launch spot saved") and (arm.launchposes or 0) >= 1},
     {"launch turned it nose-up before spinning", (function()
         local a, b = log:find("arm #%d+: orient"), log:find("drone #%d+: launch")
         return a and b and a < b and has("drone nose%-up") end)()},

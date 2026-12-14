@@ -17,7 +17,8 @@
 --   setdock | learn on|off | bench props|elevons | conn on|off|auto | save | status  -> the drone
 --   dock              dock by hand: props off, you move the drone into the arm's reach, the
 --                     arm tracks it (dock drone keep) and holds it once both connectors latch
---   launch            drone spins up on the arm, the arm lets go when it is ready
+--   launch            the arm takes the drone to its launch spot (arm launchpose; `arm launchpose
+--                     find` once to pick one), it spins up there, the arm lets go when it is ready
 --   (DOCKED is shown only when the drone's connector is latched AND the arm says it holds it)
 --   recover           drone flies home and hovers, the arm docks it and keeps hold
 --   release           the arm lets go (no checks)        arm <line>  any arm command
@@ -51,7 +52,7 @@ local S = {
 }
 local cfg = {}
 local TRAIL_MAX = 1500
-local LAUNCH_PITCH = 85      -- deg: nose at least this far up before the props spin (else the arm turns it)
+local LAUNCH_PITCH = 80      -- deg: nose at least this far up before the props spin (else the arm turns it)
 local modem
 
 -- ---------------------------------------------------------------- terminal
@@ -346,6 +347,29 @@ function JOBS.launch()
         pcall(waitFor, "arm", 8, function() return armHolding() or (S.acks[seq] and S.acks[seq].done) end)
     end
     if not armHolding() then fail("the arm isn't holding the drone (dock first)") end
+    local function armStillHolds()
+        if not armHolding() then return "the arm isn't holding the drone any more" end
+        if mode() ~= "DOCKED" then return "drone is " .. tostring(mode()) end
+        return lostDrone()
+    end
+    -- the arm takes it to the launch spot (in front of the arm, nose straight up, room to
+    -- climb), wherever it was docked; no spot saved there yet: turned nose-up where it is
+    step("moving to the launch spot")
+    do
+        local seq = toArm("launchpose")
+        local r = waitFor("arm moving the drone", 120, function() local a = S.acks[seq] return a and a.done and a end,
+            function() local a = S.acks[seq] if a and a.ok == false then return "arm: " .. tostring(a.msg) end return armStillHolds() end)
+        local msg = tostring(r.msg):gsub("^fail ", "")
+        if msg:match("no launch spot saved") then
+            event("no launch spot saved on the arm (arm launchpose find) - turning it where it is")
+        elseif r.ok == false or tostring(r.msg):match("^fail") then
+            fail("the arm can't take the drone to the launch spot: " .. msg)
+        else
+            ev("JOB", "launch: %s", msg)
+            -- telemetry from after the move
+            pcall(waitFor, "drone nose-up", 3, function() return (S.tele.pitch or 0) >= LAUNCH_PITCH end)
+        end
+    end
     -- docked any way round: the arm turns it nose-up before the props spin
     local pitch = S.tele.pitch or 0
     if pitch < LAUNCH_PITCH then
@@ -355,9 +379,7 @@ function JOBS.launch()
             function()
                 local a = S.acks[seq]
                 if a and a.ok == false then return "arm: " .. tostring(a.msg) end
-                if not armHolding() then return "the arm isn't holding the drone any more" end
-                if mode() ~= "DOCKED" then return "drone is " .. tostring(mode()) end
-                return lostDrone()
+                return armStillHolds()
             end)
         if r.ok == false or tostring(r.msg):match("^fail") then fail("the arm can't turn the drone nose-up: " .. tostring(r.msg):gsub("^fail ", "")) end
         waitFor("drone nose-up", 5, function() return (S.tele.pitch or 0) >= LAUNCH_PITCH end)

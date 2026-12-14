@@ -14,7 +14,7 @@ fs = {exists = function(p) if files[p] then return true end local f = io.open(p)
       getSize = function() return 0 end, delete = function(p) files[p] = nil end, move = function() end, makeDir = function() end,
       list = function() return {} end, getFreeSpace = function() return 900000 end, combine = function(a, b) return a .. "/" .. b end,
       open = function(p, m)
-        if m == "a" then return {writeLine = function(l) if p:find("^data/") then APPENDS[#APPENDS+1] = p .. ": " .. l elseif l:find("DOCK") or l:find("ERR") or l:find("CAL") or l:find("REST") or l:find("FERRY") or l:find("ORIENT") then LOGS[#LOGS+1] = l end end, flush = function() end, close = function() end} end
+        if m == "a" then return {writeLine = function(l) if p:find("^data/") then APPENDS[#APPENDS+1] = p .. ": " .. l elseif l:find("DOCK") or l:find("ERR") or l:find("CAL") or l:find("REST") or l:find("FERRY") or l:find("ORIENT") or l:find("LAUNCHPOSE") then LOGS[#LOGS+1] = l end end, flush = function() end, close = function() end} end
         if m == "w" then local buf = {} DATAFILES[p] = buf return {write = function(s) buf[#buf+1] = s end, writeLine = function(s) buf[#buf+1] = s .. "\n" end, flush = function() end, close = function() files[p] = table.concat(buf) end} end
         if files[p] then local c = files[p] return {readAll = function() return c end, close = function() end} end
         local f = io.open(p, "r") if not f then return nil end local c = f:read("*a") f:close()
@@ -67,7 +67,15 @@ term = setmetatable({}, {__index = function(_, k) if k == "current" then return 
   return function(...) return CUR[k](...) end end})
 write = function(t) CUR.write(t) end
 function SNAP() local out = {} for y = 1, SH do out[y] = table.concat(GRID[y]) end return table.concat(out, "\n") end
-textutils = {serialize = function() return "{}" end, serialise = function() return "{}" end, unserialise = function(x) return load("return " .. x)() end}
+local function ser(v)
+  if type(v) == "table" then
+    local t = {}
+    for k, x in pairs(v) do t[#t+1] = (type(k) == "number" and ("[" .. k .. "]") or ("[" .. string.format("%q", k) .. "]")) .. "=" .. ser(x) end
+    return "{" .. table.concat(t, ",") .. "}"
+  elseif type(v) == "string" then return string.format("%q", v) end
+  return tostring(v)
+end
+textutils = {serialize = ser, serialise = ser, unserialise = function(x) local f = load("return " .. x) return f and f() end}
 keys = {space = 57, q = 16}
 -- CC-like event core for the docking sim: everything runs in coroutines,
 -- os.pullEvent yields, timers fire in simulated time, rednet messages are
@@ -310,6 +318,11 @@ local nextB, quitSent = 0, false
 function TICK()
   if REPORT_AT and T >= REPORT_AT and SIMKIN then local T6 = SIMKIN.transforms(ang)[6] HELD = {R = T6.R, t = T6.t} end
   if ORIENT_AT and T >= ORIENT_AT then ORIENT_AT = nil LOGS[#LOGS+1] = string.format("SIM t=%.1f station: orient", T) deliver({line = "orient", seq = 8}, "cl6_cmd") end
+  -- STATION_AT="40:launchpose find;90:launchpose": any station command over cl6_cmd at sim time t
+  if STATION_AT then
+    if not STATION_Q then STATION_Q = {} for t, l in tostring(STATION_AT):gmatch("([%d.]+):([^;]+)") do STATION_Q[#STATION_Q+1] = {t = tonumber(t), l = l} end end
+    if STATION_Q[1] and T >= STATION_Q[1].t then local c = table.remove(STATION_Q, 1) LOGS[#LOGS+1] = string.format("SIM t=%.1f station: %s", T, c.l) deliver({line = c.l, seq = 20 + #STATION_Q}, "cl6_cmd") end
+  end
   if REPORT_AT and T >= REPORT_AT then REPORT_AT = nil deliver({joint = 0, docked = true, name = "Test Ship", side = "arm"}, "cl6_docked") end
   if T >= nextB then
     nextB = T + 0.1

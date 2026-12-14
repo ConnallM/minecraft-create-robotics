@@ -195,10 +195,12 @@ function M.hullBox(msg, q0)
 end
 
 -- Problem with the ship (box) at arm pose q: arm inside it, it in the ground or an obstacle.
-function M.hullProblem(q, box)
+-- off (optional): the ship shifted by this much (world axes), the arm left where it is.
+function M.hullProblem(q, box, off)
     if not box then return nil end
     local T = kin.transforms(q)
     local R6, t6 = T[6].R, T[6].t
+    if off then t6 = add(t6, off) end
     -- the arm (bodies 0-5) must stay out of the box (every part of it)
     for _, part in ipairs(box.parts or {box}) do
         local c = add(mv(R6, part.c), t6)
@@ -653,6 +655,7 @@ function M.orient(a)
     local tip0S, dir0 = ik.tool(a.q0)
     local tip0 = ik.toWorld(tip0S)
     local best, far, tries = nil, -1, 0
+    local t0 = os.clock()
     for _, yaw in ipairs({0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180}) do
         local y = math.rad(yaw)
         local Rfn = function(s) return mm(axisRot(UPW, y * s), axisRot(k, ang * s)) end
@@ -671,8 +674,27 @@ function M.orient(a)
                 if (where or 0) > far then far, best = where or 0, {why = tips, yaw = yaw} end
             end
             yield()
+            -- the straight turn didn't work: turn it upright where it is in joint space (no
+            -- wrist flip half way), before trying other spins and shifts
+            if yaw == 0 and tries == 1 and a.face and a.noseB then
+                local P0, f0 = a.pivot, a.f0
+                local qU, uwhy = M.launchQ(a, {p = P0, u = f0}, false)
+                if qU then
+                    a.note(string.format("orient in place by joints (deg=%.1f)", math.deg(ang)))
+                    local ok, why, qe = M.jointMove(a.q0, {qU}, a.box, a.profile, a.note)
+                    if ok then return true, why, qe end
+                    a.note("joint turn: " .. tostring(why))
+                else
+                    a.note("joint turn: " .. tostring(uwhy))
+                end
+            end
+            if os.clock() - t0 > M.ORIENT_BUDGET then break end
         end
         if best and best.poses then break end
+        if os.clock() - t0 > M.ORIENT_BUDGET then
+            a.note(string.format("planning budget (%ds) used after %d tries", M.ORIENT_BUDGET, tries))
+            break
+        end
     end
     if not (best and best.poses) then
         local why = best and string.format("%s %.0f%% of the way round (best try: turned %+d deg)", tostring(best.why), far * 100, best.yaw)
@@ -694,6 +716,146 @@ function M.orient(a)
     C.ui.task(string.format("Turning the ship: %.0fs", dur))
     local ok = run(qs)
     return ok, ok and "done" or "stopped", qs[#qs]
+end
+
+-- ---------- launch spot ----------
+-- A launch spot = where the arm's connector centre goes (world) and the horizontal
+-- direction it faces (out from the arm, toward the ship). At the spot the held ship's
+-- nose points straight up whatever roll it latched at: the tool's whole orientation is
+-- fixed by connector -> out and nose -> up, so it's solved fresh for every launch.
+M.LAUNCH_CLIMB = 12     -- blocks straight up the ship must be able to climb clear of the arm
+M.LAUNCH_JDEG = 12      -- deg/s (largest joint) moving the ship to the spot
+M.ORIENT_BUDGET = 30    -- s of planning before orient gives up looking for more ways round
+local function cross(a, b) return {a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1]} end
+local function unit(a) local l = len(a) if l < 1e-9 then return nil end return mul(a, 1 / l) end
+-- rotation R with R*fb = fw and R*nb ~ nw (nb, nw made square to fb, fw)
+local function frameFrom(fb, nb, fw, nw)
+    local nb2 = unit(sub(nb, mul(fb, dot(nb, fb))))
+    local nw2 = unit(sub(nw, mul(fw, dot(nw, fw))))
+    if not (nb2 and nw2) then return nil end
+    local B = {fb, nb2, cross(fb, nb2)}
+    local W = {fw, nw2, cross(fw, nw2)}
+    local R = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}}
+    for i = 1, 3 do for j = 1, 3 do
+        R[i][j] = W[1][i] * B[1][j] + W[2][i] * B[2][j] + W[3][i] * B[3][j]
+    end end
+    return R
+end
+
+-- arm pose holding the ship at `spot` ({p = connector centre, u = out}). a = {q0, face
+-- (connector normal, tool body frame), noseB (the ship's nose, tool body frame), box}.
+-- Returns q or nil, why. climb = also check the ship can rise straight up from there.
+function M.launchQ(a, spot, climb)
+    local u = unit({spot.u[1], 0, spot.u[3]})
+    if not u then return nil, "bad direction" end
+    local R = frameFrom(a.face, a.noseB, u, UPW)
+    if not R then return nil, "the ship's nose is along the connector" end
+    local d = mv(R, ik.TOOL_D)
+    local cW = sub(spot.p, u)                                 -- the end computer's centre (world)
+    local tip = add(cW, mul(d, ik.TIP))
+    local q = ik.solve(tip, d, {ref = a.q0})
+    if not q then return nil, "out of reach" end
+    q[6] = ik.rollFaceTo(q, a.face, u, a.q0[6])
+    q = unwrapNear(q, a.q0)
+    -- did it get there?
+    local T6 = kin.transforms(q)[6]
+    local _, _, c = ik.tool(q)
+    local pc = ik.toWorld(add(c, mv(T6.R, a.face)))
+    if len(sub(pc, spot.p)) > 0.3 then return nil, string.format("can't reach it (%.1f off)", len(sub(pc, spot.p))) end
+    local nose = mv(T6.R, a.noseB)
+    if nose[2] < math.cos(math.rad(3)) then return nil, "can't point the nose up there" end
+    local bad = kin.poseProblem(q) or M.hullProblem(q, a.box)
+    if bad then return nil, bad end
+    if climb then
+        for dy = 1, M.LAUNCH_CLIMB do
+            local b2 = M.hullProblem(q, a.box, {0, dy, 0})
+            if b2 then return nil, string.format("no room to climb (%d up: %s)", dy, b2) end
+        end
+    end
+    return q
+end
+
+-- Move the held ship q0 -> each pose in `targets` in turn, straight in joint space (no
+-- wrist flips on the way), every degree checked against the arm, the ground and obstacles.
+-- All legs are planned before anything moves; it stops at each via pose.
+function M.jointMove(q0, targets, box, profile, note)
+    local legs, from, total = {}, q0, 0
+    for i, t in ipairs(targets) do
+        local q1 = unwrapNear({t[1], t[2], t[3], t[4], t[5], t[6]}, from)
+        local poses, why, at = M.jointPath(from, q1, box, function() return {0, 0, 0} end)
+        if not poses then return false, string.format("leg %d: %s %.0f%% of the way", i, tostring(why), (at or 0) * 100) end
+        local pseudo, acc = {{0, 0, 0}}, 0
+        for k = 2, #poses do
+            local m = 0
+            for j = 1, 6 do m = math.max(m, math.abs(poses[k][j] - poses[k - 1][j])) end
+            acc = acc + m
+            pseudo[k] = {acc, 0, 0}
+        end
+        if acc >= 0.05 then
+            local qs, _, dur = M.timePath(poses, pseudo, M.LAUNCH_JDEG, M.rampFor(profile))
+            if not qs then return false, "can't time leg " .. i end
+            legs[#legs + 1] = {qs = qs, deg = acc, dur = dur}
+            total = total + dur
+        end
+        from = q1
+    end
+    if #legs == 0 then return true, "already there", from end
+    if note then
+        local t = {}
+        for i, l in ipairs(legs) do t[i] = string.format("%.0fdeg/%.1fs", l.deg, l.dur) end
+        note(string.format("jointmove legs=%d %s total=%.1f", #legs, table.concat(t, " "), total))
+    end
+    for i, l in ipairs(legs) do
+        C.ui.task(string.format("Moving the ship: leg %d/%d, %.0fs", i, #legs, l.dur))
+        if not run(l.qs) then return false, "stopped", nil end
+    end
+    return true, "done", from
+end
+
+-- Find a launch spot in front of the arm (J1 = 0 points the arm east, +x): the connector
+-- out from the J1 axis, the ship nose-up, clear of the arm, the ground and obstacles,
+-- with room to climb straight up. Prefers straight in front, and a spot whose neighbours
+-- (a block in or out, up or down) are clear too. a = launchQ's + axis (J1 axis point).
+M.LAUNCH_DIRS = {0, 10, -10, 20, -20, 30, -30, 45, -45}
+M.LAUNCH_R = {5, 16}     -- blocks out from the J1 axis (connector centre)
+M.LAUNCH_DY = {-4, 10}   -- blocks above/below the shoulder
+function M.findLaunch(a)
+    local tries = 0
+    for _, th in ipairs(M.LAUNCH_DIRS) do
+        local t = math.rad(th)
+        local u = {math.cos(t), 0, math.sin(t)}
+        local ok = {}
+        local function at(r, dy)
+            local k = r .. "," .. dy
+            if ok[k] == nil then
+                tries = tries + 1
+                if tries % 5 == 0 then yield() end
+                local spot = {p = {a.axis[1] + u[1] * r, a.axis[2] + dy, a.axis[3] + u[3] * r}, u = u}
+                ok[k] = M.launchQ(a, spot, true) ~= nil
+            end
+            return ok[k]
+        end
+        local best, bestS
+        for r = M.LAUNCH_R[1], M.LAUNCH_R[2] do
+            C.ui.task(string.format("Launch spot: looking %+d deg, %d out (%d tried)", th, r, tries))
+            for dy = M.LAUNCH_DY[1], M.LAUNCH_DY[2] do
+                if at(r, dy) then
+                    local n = 0
+                    for _, nb in ipairs({{r - 1, dy}, {r + 1, dy}, {r, dy - 1}, {r, dy + 1}}) do
+                        if nb[1] >= M.LAUNCH_R[1] and nb[1] <= M.LAUNCH_R[2] and nb[2] >= M.LAUNCH_DY[1] and nb[2] <= M.LAUNCH_DY[2] and at(nb[1], nb[2]) then n = n + 1 end
+                    end
+                    -- clear all round, then closer in and lower (less reach, quicker to get to)
+                    local sc = n * 100 - r * 2 - math.abs(dy - 2)
+                    if n == 4 and (not bestS or sc > bestS) then best, bestS = {r = r, dy = dy}, sc end
+                end
+            end
+        end
+        if best then
+            local spot = {p = {a.axis[1] + u[1] * best.r, a.axis[2] + best.dy, a.axis[3] + u[3] * best.r}, u = u, deg = th, r = best.r, dy = best.dy}
+            return spot, tries
+        end
+    end
+    return nil, tries
 end
 
 -- Back straight out along the connector's axis (orientation fixed), then home.
