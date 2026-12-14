@@ -2,11 +2,12 @@
 -- per cell via gfx.lua). Row 1 = tabs + mode + KILL, last row = latest event.
 --
 -- Pages (touch a tab):
---   MAP      top-down X/Z, north up: mapped obstacles (shaded by height against the
+--   MAP      top-down X/Z, EAST up (the monitor faces east; south is right): mapped obstacles (shaded by height against the
 --            drone), dock point + belly direction, planned route (yellow), predicted
 --            path (cyan, dashed), actual track coloured by mode, drone + velocity,
 --            goal. Touch the map to pick a point, then GO / ORBIT / HOLD / X.
---            + / - zoom, C re-centres on the drone.
+--            Auto: centred between the drone and the dock point (the arm) and zoomed
+--            out to keep both in frame. + / - zoom by hand, C back to auto.
 --   PROFILE  distance along the route vs height: obstacles near the route
 --            (terrain), planned height, actual track, the drone.
 --   FLIGHT   mode/phase/status, speeds, attitude, prop rpm (cmd vs actual), elevons,
@@ -18,7 +19,8 @@ local W = {}
 
 W.page = "map"
 W.zoom = 1.0          -- blocks per pixel on the map
-W.center = nil        -- nil = follow the drone; else {x, z}
+W.auto = true         -- zoom to keep the drone and the dock point (the arm) in frame
+W.center = nil        -- nil = follow (auto: between drone and arm, else the drone); else {x, z}
 W.pick = nil          -- {x, z} picked on the map, waiting for GO/ORBIT/HOLD
 W.killArm = nil       -- os.clock() of the first KILL touch (second within 3 s kills)
 W.buttons = {}        -- {x1, x2, y, action}
@@ -50,25 +52,47 @@ end
 -- ---------------------------------------------------------------- map
 local function mapArea() return 0, 3, CW * 2 - 1, (CH - 1) * 3 - 1 end   -- pixel box (rows 2..CH-1)
 
+local function dockOf(S)
+    local t = S.tele
+    local h = (t and t.home) or S.home
+    return h and h.dock
+end
+
 local function mapCenter(S)
     if W.center then return W.center[1], W.center[2] end
     local t = S.tele
+    local d = dockOf(S)
+    if t and t.p and d and W.auto then return (t.p[1] + d[1]) / 2, (t.p[3] + d[3]) / 2 end
     if t and t.p then return t.p[1], t.p[3] end
-    local h = t and t.home and t.home.dock
-    if h then return h[1], h[3] end
+    if d then return d[1], d[3] end
     return 0, 0
 end
 
+-- auto zoom: the smallest power-of-2 blocks/pixel (from 0.5) that keeps the drone and the
+-- dock point inside the middle 80% of the map (east up: x runs up the screen, z across)
+local function autoZoom(S)
+    local t, d = S.tele, dockOf(S)
+    if not (W.auto and W.center == nil and t and t.p and d) then return end
+    local x0, y0, x1, y1 = mapArea()
+    local need = math.max(math.abs(t.p[3] - d[3]) / (0.8 * (x1 - x0)), math.abs(t.p[1] - d[1]) / (0.8 * (y1 - y0)))
+    local z = 0.5
+    while z < need and z < 64 do z = z * 2 end
+    W.zoom = z
+end
+
+-- east up, south right: screen right = world +z, screen up = world +x
 local function toPx(S, x, z)
     local x0, y0, x1, y1 = mapArea()
     local cx, cz = mapCenter(S)
-    return (x0 + x1) / 2 + (x - cx) / W.zoom, (y0 + y1) / 2 + (z - cz) / W.zoom
+    return (x0 + x1) / 2 + (z - cz) / W.zoom, (y0 + y1) / 2 - (x - cx) / W.zoom
 end
 local function fromPx(S, px, py)
     local x0, y0, x1, y1 = mapArea()
     local cx, cz = mapCenter(S)
-    return cx + (px - (x0 + x1) / 2) * W.zoom, cz + (py - (y0 + y1) / 2) * W.zoom
+    return cx - (py - (y0 + y1) / 2) * W.zoom, cz + (px - (x0 + x1) / 2) * W.zoom
 end
+-- a world direction (dx, dz) as a screen offset
+local function dirPx(dx, dz) return dz, -dx end
 
 local function polyline(S, pts, col, dash)
     local lx, ly
@@ -87,11 +111,14 @@ end
 local function drawMap(S)
     local t = S.tele or {}
     local x0, y0, x1, y1 = mapArea()
-    -- grid: a dot every 16 or 64 blocks
-    local step = W.zoom <= 1 and 16 or 64
+    autoZoom(S)
+    -- grid: a dot every 16, 64 or 256 blocks
+    local step = W.zoom <= 1 and 16 or W.zoom <= 4 and 64 or 256
     local ax, az = fromPx(S, x0, y0)
     local bx, bz = fromPx(S, x1, y1)
-    if (bx - ax) / step < 40 then
+    if ax > bx then ax, bx = bx, ax end
+    if az > bz then az, bz = bz, az end
+    if (bx - ax) / step < 40 and (bz - az) / step < 60 then
         for gx = math.floor(ax / step) * step, bx, step do
             for gz = math.floor(az / step) * step, bz, step do
                 local px, py = toPx(S, gx, gz)
@@ -117,7 +144,8 @@ local function drawMap(S)
         g:ellipse(px, py, 3, 3, colors.green)
         if h.belly then
             local a = math.rad(h.belly)
-            g:line(px, py, px + math.sin(a) * 6, py - math.cos(a) * 6, colors.green)
+            local ddx, ddy = dirPx(math.sin(a), -math.cos(a))
+            g:line(px, py, px + ddx * 6, py + ddy * 6, colors.green)
         end
     end
     -- actual track, coloured by mode
@@ -144,7 +172,10 @@ local function drawMap(S)
     if t.p then
         local px, py = toPx(S, t.p[1], t.p[3])
         g:ellipse(px, py, 2, 2, MODE_COL[t.mode] or colors.white)
-        if t.v then g:line(px, py, px + t.v[1] * 2 / W.zoom, py + t.v[3] * 2 / W.zoom, colors.white) end
+        if t.v then
+            local vx, vy = dirPx(t.v[1], t.v[3])
+            g:line(px, py, px + vx * 2 / W.zoom, py + vy * 2 / W.zoom, colors.white)
+        end
     end
     -- picked point
     if W.pick then
@@ -153,7 +184,7 @@ local function drawMap(S)
     end
     -- overlay text
     local scale = 20 * W.zoom
-    g:text(2, 2, string.format("%.0f blk/20px  %s", scale, W.center and "fixed" or "follow"), colors.lightGray)
+    g:text(2, 2, string.format("E^ S> %.0f blk/20px %s", scale, W.center and "fixed" or W.auto and "auto" or "follow"), colors.lightGray)
     local bx2 = CW - 8
     button(bx2, 2, " + ", colors.black, colors.lightGray, {zoom = 0.5})
     button(bx2 + 3, 2, " - ", colors.black, colors.lightGray, {zoom = 2})
@@ -435,8 +466,8 @@ function W.touch(S, cx, cy)
         if cy == b.y and cx >= b.x1 and cx <= b.x2 then
             local a = b.action
             if a.page then W.page = a.page return nil end
-            if a.zoom then W.zoom = math.max(0.125, math.min(16, W.zoom * a.zoom)) return nil end
-            if a.follow then W.center = nil return nil end
+            if a.zoom then W.auto = false W.zoom = math.max(0.125, math.min(64, W.zoom * a.zoom)) return nil end
+            if a.follow then W.center = nil W.auto = true return nil end
             if a.unpick then W.pick = nil return nil end
             if a.kill then
                 if W.killArm and os.clock() - W.killArm < 3 then W.killArm = nil return {cmd = "kill"} end
@@ -449,7 +480,7 @@ function W.touch(S, cx, cy)
     if W.page == "map" and cy > 1 and cy < CH then
         local x, z = fromPx(S, (cx - 1) * 2 + 1, (cy - 1) * 3 + 1)
         W.pick = {x, z}
-        if W.center == nil and S.tele and S.tele.p then W.center = {S.tele.p[1], S.tele.p[3]} end
+        if W.center == nil then local mx, mz = mapCenter(S) W.center = {mx, mz} end   -- hold the view still
     end
     return nil
 end
