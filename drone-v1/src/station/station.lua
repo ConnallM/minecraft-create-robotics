@@ -332,7 +332,11 @@ function JOBS.launch()
     local ok, err = pcall(waitFor, "props at speed", 25,
         function() return mode() == "PRELAUNCH" and S.tele.ready end,
         function() if mode() ~= "PRELAUNCH" then return "drone left PRELAUNCH (" .. tostring(mode()) .. ")" end return lostDrone() end)
-    if not ok then kill("launch: not ready") error(err, 0) end
+    if not ok then
+        -- the drone stopped its own spin-up (props backwards: it flips them) - still held, no kill
+        if mode() == "DOCKED" and S.tele.abort then error("drone stopped: " .. S.tele.abort, 0) end
+        kill("launch: not ready") error(err, 0)
+    end
     step("release")
     toArm("release")
     ok, err = pcall(waitFor, "let go", 12, function() return mode() ~= "PRELAUNCH" and mode() ~= "DOCKED" end, lostDrone)

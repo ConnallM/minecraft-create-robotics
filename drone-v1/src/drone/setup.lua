@@ -73,8 +73,13 @@ function S.run(hw, cfg, model)
         if gy then
             local side = ask(string.format("  %s turns gyro %s - is that prop on the LEFT or RIGHT wing? (l/r)", m, gy), "l")
             local i = side:sub(1, 1):lower() == "r" and 2 or 1
-            cfg.props[i] = {motor = m, gyro = gy, sign = (after.gyro[gy] < 0) and -1 or 1}
-            print(string.format("  prop %d: motor %s gyro %s", i, m, gy))
+            -- which way the gyro turns says nothing about which way the blades push: keep the
+            -- sign a launch (or 'bench props') learned for this motor, else +1 until one checks it
+            local old = cfg.props[i]
+            local sign = (old and old.motor == m and old.sign) or 1
+            cfg.props[i] = {motor = m, gyro = gy, sign = sign}
+            print(string.format("  prop %d: motor %s gyro %s sign %d%s", i, m, gy, sign,
+                (old and old.motor == m) and " (kept)" or " (launch checks it)"))
         elseif bm then
             local side = ask(string.format("  %s moves bearing %s by %.0f deg - which elevon, LEFT or RIGHT? (l/r)", m, bm, best), "l")
             local i = side:sub(1, 1):lower() == "r" and 2 or 1

@@ -114,6 +114,18 @@ function M.read()
             s.thrustRead = ok and tonumber(th) or nil
             local ok2, ta = pcall(g.getTiltAngle)
             s.tilt = ok2 and tonumber(ta) or nil
+            -- thrust against the bearing's own facing = this prop pushes backwards (only tells
+            -- if the mod signs the vector by spin; launch also checks how the drone moves)
+            s.thrustBack = nil
+            if s.thrustRead and math.abs(s.thrustRead) > 1 then
+                local okv, tv = pcall(g.getThrustVector)
+                local okn, nv = pcall(g.getBlockNormal)
+                if okv and okn and type(tv) == "table" and type(nv) == "table" then
+                    local t, n = V.xyz(tv), V.xyz(nv)
+                    local tl, nl = V.len(t), V.len(n)
+                    if tl > 1e-6 and nl > 1e-6 then s.thrustBack = V.dot(t, n) / (tl * nl) < -0.5 end
+                end
+            end
         end
         local el = c.elevons and c.elevons[i]
         local b = el and P[el.bearing]

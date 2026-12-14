@@ -42,6 +42,7 @@ N.P = {
     dockTol = 0.25,         -- blocks / (b/s): "holding still" for the arm
     spinDown = 3.0,         -- s to ramp thrust to zero once latched
     unlatchGrace = 1.0,     -- s without a latch before DOCKED drops to PARKED
+    pushBack = 0.05,        -- blocks: shoved tail-first this far on the arm during spin-up = thrust backwards
 }
 
 N.mode = "PARKED"
@@ -58,6 +59,8 @@ N.holdBelly = nil
 N.orbit = nil               -- {c = {x,y,z}, r, dir}
 N.cfg = nil
 N.ready = false             -- PRELAUNCH: props at speed / DOCKHOLD: steady
+N.propsBackwards = nil      -- PRELAUNCH found props pushing the wrong way: {i, ...} (drone.lua flips their sign)
+N.abortMsg = nil            -- why the last launch was stopped (telemetry, for the station)
 N.status = ""
 N.planVersion = 0
 
@@ -156,6 +159,8 @@ function N.command(c, s)
         if N.fuelSecs and N.fuelSecs < N.P.fuelLaunch and not c.force then
             return false, string.format("fuel for %.0f s only (need %d; 'launch force' to go anyway)", N.fuelSecs, N.P.fuelLaunch)
         end
+        N.launchP0 = here and V.copy(here)
+        N.abortMsg = nil
         setMode("PRELAUNCH", "command")
         return true, "spinning up"
     end
@@ -292,6 +297,23 @@ function N.step(s, sens, hwS, rpmHover)
         local el = os.clock() - N.t0
         local frac = V.clamp(el / 3, 0, 1)
         local r = rpmHover * frac
+        -- thrust the wrong way? The arm holds us but gives a little, so props pushing backwards
+        -- shove us tail-first; the gyro may also say so per prop. Checked before "ready",
+        -- since the station lets go on ready.
+        if frac >= 0.5 then
+            local rev = {}
+            for i = 1, 2 do if hwS and hwS.props[i].thrustBack then rev[#rev + 1] = i end end
+            local push = (s and N.launchP0) and V.dot(V.sub(s.p, N.launchP0), s.x) or 0
+            if #rev == 0 and push < -P.pushBack then rev = {1, 2} end
+            if #rev > 0 then
+                N.propsBackwards = rev
+                N.abortMsg = string.format("prop %s thrust backwards (pushed %.2f tail-first): sign flipped, launch again",
+                    table.concat(rev, "+"), -push)
+                log("LAUNCH", "%s", N.abortMsg)
+                setMode(connected and "DOCKED" or "PARKED", "thrust backwards")
+                return nil, {rpm = {0, 0}, el = {0, 0}, off = true}
+            end
+        end
         local rot1 = hwS and hwS.props[1].rpm or r
         local rot2 = hwS and hwS.props[2].rpm or r
         N.ready = frac >= 1 and math.abs(math.abs(rot1) - r) < 3 and math.abs(math.abs(rot2) - r) < 3

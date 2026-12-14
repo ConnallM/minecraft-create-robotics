@@ -307,7 +307,7 @@ local function logRow(s, cmd, dbg, hs, sens)
 end
 
 local function telemetry(s, dbg, cmd, hs, sens)
-    local t = {mode = N.mode, status = N.status, ready = N.ready, goal = N.goal, after = N.after,
+    local t = {mode = N.mode, status = N.status, ready = N.ready, abort = N.abortMsg, goal = N.goal, after = N.after,
         link = K.stationAge(), learn = D.learn, cT = SID.est.cT, cA = SID.est.cA, kT = A.params.kT, kA = A.params.kA,
         conn = hs.connected, dockArm = D.dockArm, connOn = D.connOn, connRelay = D.cfg.connRelay ~= nil, sens = sens, tickMs = D.tickMs, late = D.late,
         plan = N.planVersion, msgs = D.msgs, home = N.cfg.home, phase = N.phase, dockAt = N.dockAt,
@@ -351,12 +351,24 @@ local function controlTick()
     handleRadio(s)
     N.linkAge = K.stationAge()
     local ref, open, planChanged = N.step(s, sens, hs, rpmHover())
+    if N.propsBackwards then
+        -- spin-up on the arm found thrust the wrong way: flip those props for good
+        for _, i in ipairs(N.propsBackwards) do
+            local pr = D.cfg.props and D.cfg.props[i]
+            if pr then pr.sign = -(pr.sign or 1) ev("PROP", "prop %d sign -> %d (thrust was backwards)", i, pr.sign) end
+        end
+        N.propsBackwards = nil
+        hw.safe()
+        saveCfg()
+        say("%s", N.abortMsg or "props backwards - flipped")
+    end
     -- the belly connector is powered while it holds us or should be ready to: docked, the
     -- arm asked (cl6_dock), hovering for the arm, or by hand (conn on|off). Unpowering a
     -- latched connector lets go, so DOCKED keeps it on through a reboot.
     local cm = N.mode
     if cm == "LAUNCH" then D.dockArm = false end      -- let go: don't fly off with it powered
     local connOn = D.dockArm or cm == "DOCKED" or cm == "LATCHED" or cm == "PRELAUNCH" or cm == "DOCKHOLD"
+        or (cm == "KILL" and N.connected ~= nil)     -- killed on the arm: stay held
     if D.connHand then connOn = D.connHand == "on" end
     D.connOn = connOn
     hw.setConnector(connOn)

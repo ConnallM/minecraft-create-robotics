@@ -4,6 +4,8 @@
 --   boot docked on the arm -> setdock -> launch (spin-up, arm lets go) -> hold -> goto ->
 --   engines drop to 3 (the stressometer shows it) -> fuel runs low -> RTH -> dock hold ->
 --   the arm latches -> spin-down -> DOCKED.
+--   Both props are built "backwards" (cfg sign +1 pushes tail-first, as in game after a setup):
+--   the first spin-up must catch it on the arm, flip the signs, and the second launch fly.
 --   python -I runlua.py dronetest.lua [v]
 local say = print
 local CC = dofile(SIMDIR .. "ccstub.lua")
@@ -25,7 +27,9 @@ local ENGINE_SU = 64 * 32
 -- ---------------------------------------------------------------- the physics + the hardware state
 local hwst = {rsc = {0, 0, 0, 0}, free = {false, false, false, false}, lim = {0, 0}, dir = {{1, 0, 0}, {1, 0, 0}},
               held = true, conn = "", coal = 64, connPow = false,
-              asm = {true, false}, bmode = {"rotate_place", "rotate_place"}}
+              asm = {true, false}, bmode = {"rotate_place", "rotate_place"},
+              hand = {-1, -1}}        -- blade handedness: thrust is forward when sign(rsc) * hand > 0
+local function thrustSign(i) return V.sign(hwst.rsc[i]) * hwst.hand[i] end
 local sim
 sim = FS.new{srcdir = SRCDIR, model = model, elZero = {0, 0}, pos = HOME, q = NOSE_UP,
              capacity = 7 * ENGINE_SU, ground = 40,
@@ -44,13 +48,18 @@ local function simCmd()
     return c
 end
 
-local stats = {maxLoadFrac = 0, overTicks = 0, minY = 1e9, maxAttDeg = 0}
+local stats = {maxLoadFrac = 0, overTicks = 0, minY = 1e9, maxAttDeg = 0, minPush = 0}
 sublevel = {
     getLogicalPose = function()
         sleep(0.05)                                   -- a main-thread call: one game tick
         local pose = sim:tick(simCmd())
         if hwst.held then                             -- on the arm: rigidly held at the dock
-            sim.p, sim.v, sim.w, sim.q = V.copy(hwst.heldAt or HOME), {0, 0, 0}, {0, 0, 0}, NOSE_UP
+            -- the arm gives a little: thrust shoves the drone along its nose (~0.2 blocks at hover)
+            local push = 0
+            for i = 1, 2 do push = push + thrustSign(i) * (sim.rpm[i] or 0) * 0.003 end
+            sim.p = V.madd(hwst.heldAt or HOME, V.qrot(NOSE_UP, {1, 0, 0}), push)
+            sim.v, sim.w, sim.q = {0, 0, 0}, {0, 0, 0}, NOSE_UP
+            if push < stats.minPush then stats.minPush = push end
             pose = sim:pose()
         end
         if sim.load and sim.capacity then stats.maxLoadFrac = math.max(stats.maxLoadFrac, sim.load / sim.capacity) end
@@ -78,6 +87,7 @@ for i = 1, 2 do
         setManualTarget = function(t) hwst.dir[i] = V.unit({t[1], t[2], t[3]}, {1, 0, 0}) end,
         getRotationSpeed = function() return sim.rpm[i] end, getThrust = function() return sim.thrust and sim.thrust[i] or 0 end,
         getTiltAngle = function() return 0 end, getBlockNormal = function() return {1, 0, 0} end,
+        getThrustVector = function() return {1, 0, 0} end,     -- along the facing whichever way it spins
         getStressImpact = function() return 2 * (model.props[i].sails or 8) end, isOverstressed = function() return sim.over end,
         getSpeed = function() return sim.rpm[i] end})
     add("spring_" .. i, "torsion_spring", {setLimit = function(l) hwst.lim[i] = l end, isRunning = function() return true end,
@@ -168,8 +178,18 @@ CC.tick = function(T)
         if N.dockAt == nil then mark("dockat home") end
         cmd("launch") phase = "launching"
     end
+    if phase == "launching" and N.mode == "DOCKED" and N.abortMsg and not marks.backwards then
+        -- the spin-up caught the backwards props: signs flipped and saved, launch again
+        mark("backwards caught")
+        local saved = textutils.unserialise(CC.files["drone.cfg"] or "") or {}
+        local sp = saved.props or {}
+        if sp[1] and sp[1].sign == -1 and sp[2] and sp[2].sign == -1 then mark("flipped signs saved") end
+        marks.pushAtCatch = stats.minPush
+        cmd("launch")
+    end
     if phase == "launching" and N.mode == "PRELAUNCH" and N.ready then
         mark("ready") hwst.held, hwst.conn = false, "" phase = "flying"            -- the arm lets go
+        if thrustSign(1) > 0 and thrustSign(2) > 0 then mark("released pushing forward") end
     end
     if phase == "flying" and N.mode == "HOLD" then mark("hold") phase = "hold" marks.holdT = T end
     if phase == "hold" and T > marks.holdT + 4 then cmd("goto 14 84 6") phase = "goto" end
@@ -215,6 +235,10 @@ all = check("conn auto (docked: relay on again)", marks["conn auto"] ~= nil) and
 all = check("no undefined globals read", next(undefGlobals) == nil, (function() local t = {} for k in pairs(undefGlobals) do t[#t + 1] = k end return table.concat(t, " ") end)()) and all
 all = check("setdock records the connector pose", marks["setdock recorded the connector"] ~= nil) and all
 all = check("dockat moves / restores the dock point", marks["dockat moved the dock point"] ~= nil and marks["dockat home"] ~= nil) and all
+all = check("backwards props caught on the arm", marks["backwards caught"] ~= nil and (marks.ready or 0) > marks["backwards caught"],
+    marks.pushAtCatch and string.format("pushed %.2f tail-first", -marks.pushAtCatch) or "") and all
+all = check("flipped signs saved to drone.cfg", marks["flipped signs saved"] ~= nil) and all
+all = check("released only with thrust forward", marks["released pushing forward"] ~= nil) and all
 all = check("launched (spin-up ready, released)", marks.ready ~= nil, marks.ready and string.format("ready at %.1fs", marks.ready) or "") and all
 all = check("hold after launch", marks.hold ~= nil) and all
 all = check("goto arrived", marks.arrived ~= nil) and all
