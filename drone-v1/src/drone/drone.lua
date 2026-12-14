@@ -90,6 +90,8 @@ local function boot()
     E.comModel = D.cfg.comModel or model.com
     C.elZero = D.cfg.elZero or elevonZeros(model)
     hw.init(D.cfg, function(fmt, ...) ev("HW", fmt, ...) end)
+    for i = 1, 2 do hw.axes[i] = A.props[i] and A.props[i].axis end
+    if (D.cfg.gyroTilt or 1) < 0 then ev("HW", "gyro tilt reversed (cfg gyroTilt = -1)") end
     PW.init(D.cfg, model, ev)
     hw.power = PW
     -- built rotated? the gyro faces the model's nose

@@ -25,6 +25,7 @@ M.found = {}
 M.cfg = nil
 M.power = nil         -- power.lua (stress budget); nil = fixed speeds
 M.Rb = V.qid()         -- model frame -> plot (as-built) frame
+M.axes = {}            -- prop axes (model frame), set by drone.lua from the model
 M.last = {}            -- last value written per key (skip unchanged writes)
 M.state = {props = {{}, {}}, elevons = {{}, {}}, sensors = {}, connected = nil}
 M.armed = false
@@ -233,6 +234,12 @@ function M.setProp(i, rpm, tiltDir)
     end
     local g = P[pr.gyro]
     if g and tiltDir then
+        -- cfg.gyroTilt = -1: these gyros push the opposite way to their tilt (seen in flight with
+        -- the props spun the reverse way): aim the tilt to the other side of the prop axis
+        if (M.cfg.gyroTilt or 1) < 0 then
+            local a = M.axes[i] or {1, 0, 0}
+            tiltDir = V.sub(V.scale(a, 2 * V.dot(tiltDir, a)), tiltDir)
+        end
         local d = V.qrot(M.Rb, tiltDir)                    -- model frame -> as-built (plot) frame
         local key = "tilt" .. i
         local old = M.last[key]

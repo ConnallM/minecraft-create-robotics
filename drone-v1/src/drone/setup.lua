@@ -58,6 +58,9 @@ function S.run(hw, cfg, model)
 
     cfg.props, cfg.elevons = cfg.props or {}, cfg.elevons or {}
     print("\n1. Motors (each spins at 8 rpm for 2 s)")
+    print("   LEFT/RIGHT: stand behind the TAIL looking toward the NOSE (the way the props face),")
+    print("   belly (docking connector side) DOWN - left and right are yours from there.")
+    local sideOf = {}
     for _, m in ipairs(motors) do
         local before = readAll(hw)
         spin(hw, m, 8)
@@ -73,6 +76,8 @@ function S.run(hw, cfg, model)
         if gy then
             local side = ask(string.format("  %s turns gyro %s - is that prop on the LEFT or RIGHT wing? (l/r)", m, gy), "l")
             local i = side:sub(1, 1):lower() == "r" and 2 or 1
+            if sideOf["prop" .. i] then print("  WARNING: two props on the same side - re-run setup") end
+            sideOf["prop" .. i] = m
             -- which way the gyro turns says nothing about which way the blades push: keep the
             -- sign a launch (or 'bench props') learned for this motor, else +1 until one checks it
             local old = cfg.props[i]
@@ -83,6 +88,8 @@ function S.run(hw, cfg, model)
         elseif bm then
             local side = ask(string.format("  %s moves bearing %s by %.0f deg - which elevon, LEFT or RIGHT? (l/r)", m, bm, best), "l")
             local i = side:sub(1, 1):lower() == "r" and 2 or 1
+            if sideOf["elevon" .. i] then print("  WARNING: two elevons on the same side - re-run setup") end
+            sideOf["elevon" .. i] = m
             cfg.elevons[i] = cfg.elevons[i] or {}
             cfg.elevons[i].motor, cfg.elevons[i].bearing = m, bm
             cfg.elevons[i].sign = best > 0 and 1 or -1

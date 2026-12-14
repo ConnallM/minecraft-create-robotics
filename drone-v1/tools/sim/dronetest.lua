@@ -11,6 +11,10 @@ local say = print
 local CC = dofile(SIMDIR .. "ccstub.lua")
 package.path = SIMDIR .. "../../../6dof-v2/src/master/?.lua;" .. package.path
 local verbose = arg and arg[1] == "v"
+-- plant flags (any arg): swap = the cfg's prop 1 is really the right wing; tiltrev = the gyros
+-- push opposite to their tilt; cfgtilt = drone.cfg says gyroTilt = -1
+local FLAG = {}
+for _, a in ipairs(arg or {}) do FLAG[a] = true end
 local V = require("vec")
 local FS = require("flightsim")
 
@@ -39,8 +43,11 @@ local function simCmd()
     -- props: RSC 1/2 through clutch relays 1/2; elevons: RSC 3/4 (spring limit = how far)
     local c = {rpm = {}, dir = {}, el = {}, erpm = {}}
     for i = 1, 2 do
-        c.rpm[i] = hwst.free[i] and 0 or math.abs(hwst.rsc[i])
-        c.dir[i] = hwst.dir[i]
+        local j = FLAG.swap and 3 - i or i            -- physical prop i is driven by cfg prop j
+        c.rpm[i] = hwst.free[j] and 0 or math.abs(hwst.rsc[j])
+        local d = hwst.dir[j]
+        if FLAG.tiltrev then d = {d[1], -d[2], -d[3]} end
+        c.dir[i] = d
         local r = hwst.rsc[2 + i]
         c.el[i] = (hwst.free[2 + i] or math.abs(r) <= 1) and 0 or V.sign(r) * hwst.lim[i]
         c.erpm[i] = hwst.free[2 + i] and 0 or math.abs(r)
@@ -111,7 +118,7 @@ CC.files["drone.cfg"] = textutils.serialise({
     props = {{motor = "rsc_1", gyro = "gyro_1", sign = 1, relay = "relay_1"}, {motor = "rsc_2", gyro = "gyro_2", sign = 1, relay = "relay_2"}},
     elevons = {{motor = "rsc_3", spring = "spring_1", bearing = "bearing_1", relay = "relay_3", sign = 1},
                {motor = "rsc_4", spring = "spring_2", bearing = "bearing_2", relay = "relay_4", sign = 1}},
-    connector = "connector_0", connRelay = "relay_c", sensors = {}})
+    connector = "connector_0", connRelay = "relay_c", sensors = {}, gyroTilt = FLAG.cfgtilt and -1 or nil})
 
 -- ---------------------------------------------------------------- the station + the arm (scripted)
 local ST = 200
@@ -214,6 +221,11 @@ local ok, err = CC.run(function() dofile(SRCDIR .. "drone.lua") end, 240)
 setmetatable(_G, nil)
 say(string.format("run ended: %s %s at T=%.1f", tostring(ok), tostring(err), CC.T))
 
+if FLAG.dump then                                     -- write the flight logs out (analysis)
+    for k, v in pairs(CC.files) do
+        if k:find("flight") then local h = io.open(SIMDIR .. "dump_" .. k:gsub("[/\\]", "_"), "w") h:write(v) h:close() end
+    end
+end
 -- ---------------------------------------------------------------- checks
 local errs = {}
 for _, e in ipairs(events) do if e:find("ERROR") or e:find("FATAL") then errs[#errs + 1] = e end end
