@@ -780,6 +780,7 @@ local HELP_ALL = {
     {"ferry [station] [speed]", W_, "speed 0.5-6, Q stops"},
     {"dock cube|ship|drone [gap] [nocal|cal] [keep] [tow X Y Z]", W_},
     {"dockplan X Y Z DX DY DZ [pre] [avoid]", W_},
+    {"dyncal <name>  measure + save dynamics with the held ship", W_},
     {" keep: hold on until release (station: cl6_cmd)", W_},
     {" tow: [free] [speed S] [nohull]  free=may tilt", W_},
     {"space bar = emergency stop during a move", colors.lightGray},
@@ -1083,6 +1084,11 @@ local function runCommand(line, fromRemote)
             -- the drone spins down once latched: don't shake it with the dynamics calibration
             if (w[2] or ""):lower() == "drone" and not o.cal then o.nocal = true end
             cdock.dock(w[2], gap, o)
+        elseif cmd == "dyncal" then
+            -- dyncal <name>: measure the arm's dynamics with the held ship (after q left it attached)
+            local nm = line:match("^%s*%S+%s+(.-)%s*$")
+            local r, why = cdock.calibrate(nm)
+            if not r then err("dyncal: " .. tostring(why)) end
         elseif cmd == "dockplan" then
             -- dockplan X Y Z DX DY DZ [UX UY UZ] [pre] [avoid]: where the drone's connector will be;
             -- answers "ok there" or "move X Y Z" (a nearby spot the arm can reach and glide in to)

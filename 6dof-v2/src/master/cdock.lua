@@ -358,6 +358,14 @@ local function calibrate(name, w)
     end
     return prof
 end
+-- measure (and save) now, with a ship already held (dyncal): name = its nameplate
+function M.calibrate(name)
+    if not (M.holding or M.kept) then return nil, "not holding anything (dock ... keep first)" end
+    if not name or name == "" then return nil, "give the ship's name (its nameplate), e.g. dyncal Flying Wing" end
+    if not C.isPowered() then return nil, "no master power" end
+    M.current = calibrate(name, nil)
+    return M.current
+end
 
 -- ---------- streaming ----------
 local streaming = false
@@ -863,6 +871,16 @@ function M.dock(target, gap, opts)
                 elseif cmd == "stop" then
                     rednet.send(a, {seq = b.seq, ok = true, msg = "stopping (kept attached)"}, C.P .. "status")
                     e, a = "key", keys.q
+                elseif cmd == "dyncal" then
+                    -- measure the arm's dynamics with the held ship now (and save them under its name)
+                    local nm = b.line:match("^%s*%S+%s+(.-)%s*$")
+                    if not nm or nm == "" then nm = reportName or "" end
+                    rednet.send(a, {seq = b.seq, ok = nm ~= "", msg = nm ~= "" and "measuring" or "give the name: dyncal <nameplate>"}, C.P .. "status")
+                    if nm ~= "" then
+                        M.current = calibrate(nm, dw)
+                        rednet.send(a, {seq = b.seq, done = true, ok = true, msg = "measured '" .. nm .. "'"}, C.P .. "status")
+                        status(string.format("DOCKED - holding the %s until 'release' (q leaves it attached) | docks %d", nameOf(beaconId), docks))
+                    end
                 end
             end
             if e == "key" and a == keys.q then M.towFinished = "kept" break

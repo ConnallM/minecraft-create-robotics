@@ -288,7 +288,7 @@ function TICK()
 end
 SNAPS = {}
 read = function() SNAPS[#SNAPS+1] = SNAP() local c = table.remove(CMDS, 1) return c or "quit" end
-local okR, errR = RUN(function() dofile("clarm.lua") end, (QUIT_AT or 70) + 60)
+local okR, errR = RUN(function() dofile("clarm.lua") end, (QUIT_AT or 70) + (SIM_EXTRA or 60))
 ERR = okR and "none" or tostring(errR)
 ''')
 g = lua.globals()
