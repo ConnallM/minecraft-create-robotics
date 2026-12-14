@@ -9,6 +9,7 @@ local M = {}
 M.DIR = "data"
 M.KEEP_FREE = 100 * 1024
 M.FLUSH_EVERY = 20                      -- lines
+M.MAX_FILE = 2 * 1024 * 1024            -- bytes: one file stops growing here (never fills the disk)
 
 local function free() local ok, f = pcall(fs.getFreeSpace, "/") return ok and f or 0 end
 
@@ -43,6 +44,12 @@ function M.open(tag, header)
         if w.full or not h then return end
         h.writeLine(line)
         w.lines = w.lines + 1
+        w.bytes = (w.bytes or 0) + #line + 1
+        if w.bytes > M.MAX_FILE then
+            h.writeLine("# file size cap - stopped")
+            h.close() h = nil w.full = true
+            return
+        end
         if w.lines % M.FLUSH_EVERY == 0 then
             h.flush()
             if free() < M.KEEP_FREE / 2 and not M.prune(path) then

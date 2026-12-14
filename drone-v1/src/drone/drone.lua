@@ -444,11 +444,13 @@ local function controlTick()
     if os.clock() - D.obsT > 1 then D.obsT = os.clock() K.obs(MAP.takeFresh()) end
     if os.clock() - D.saveT > 30 then D.saveT = os.clock() MAP.save() end
     -- 6. log
-    if s and not idle() then logRow(s, cmd, dbg, hs, sens)
-    elseif D.fw and idle() then D.fw.close() D.fw = nil end
+    -- (killed: 30 s of log for the crash, then stop - a KILL left overnight filled the disk)
+    local quiet = idle() or (N.mode == "KILL" and os.clock() - (D.modeT or 0) > 30)
+    if s and not quiet then logRow(s, cmd, dbg, hs, sens)
+    elseif D.fw and quiet then D.fw.close() D.fw = nil end
     if N.mode ~= D.lastMode then
         if N.mode == "DOCKED" and D.lastMode and D.learn and SID.est.n > 100 then saveCfg() end
-        D.lastMode = N.mode
+        D.lastMode, D.modeT = N.mode, os.clock()
     end
     D.tickMs = math.floor((os.clock() - t0) * 1000)
     if D.tickMs > 60 then D.late = D.late + 1 end
