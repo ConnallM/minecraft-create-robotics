@@ -80,6 +80,10 @@ local function setMode(m, why)
     if m ~= N.mode then
         log("MODE", "%s -> %s%s", N.mode, m, why and (" (" .. why .. ")") or "")
         N.mode, N.t0, N.ready = m, os.clock(), false
+        -- caught by the arm (or killed): the route that got us here is done. Left set, the
+        -- next launch "resumed" it (a recover's dock approach -> straight back to DOCKHOLD).
+        -- A goal given while docked (flown after launch) is set after this, so it stays.
+        if m == "LATCHED" or m == "KILL" then N.goal, N.path, N.phase, N.after = nil, nil, nil, nil end
     end
 end
 N.setMode = setMode
