@@ -21,7 +21,7 @@ local C = {}
 
 C.P = {
     Kv = 1.6, Kv_cruise = 0.9, Ki = 0.8, Ki_h = 0.3, Imax = 4.0, Ivel = 4, Iatt = 10,
-    amax_hover = 6, amax_cruise = 4,       -- cruise: gentle - the sails carry only ~1/4 of the weight
+    amax_hover = 6, amax_cruise = 4, dTau = 1.5, dMax = 8,       -- cruise: gentle - the sails carry only ~1/4 of the weight
     V_lo = 4, V_hi = 9,                    -- airspeed blend hover -> cruise (b/s)
     aoa_max = 90,                          -- deg between nose and flight path in fast cruise (the sails
                                            -- lift the same at any angle - no stall - so only "not backwards";
@@ -55,13 +55,16 @@ C.P = {
 C.elZero = {0, 0}           -- elevon zero (bearing deg) per side, from drone.cfg
 C.dbg = {}
 local integ = {0, 0, 0}
+-- disturbance estimate (world accel the model gets wrong: sail drag / lift / thrust errors) and
+-- the acceleration commanded last tick, to compare with the one measured
+local dist, aPrev = {0, 0, 0}, nil
 local xPrev = nil
 local uPrev = {0, 0, 0, 0, 0, 0, 0, 0}
 
 -- actuator state expected during the next physics tick (what the last command reaches)
 C.act = nil                 -- {rpm = {r1, r2}, u = {u1..u8}}
 
-function C.reset() integ = {0, 0, 0} xPrev = nil uPrev = {0, 0, 0, 0, 0, 0, 0, 0} C.act = nil end
+function C.reset() integ = {0, 0, 0} dist, aPrev = {0, 0, 0}, nil xPrev = nil uPrev = {0, 0, 0, 0, 0, 0, 0, 0} C.act = nil end
 
 -- start from known actuator state (props spinning at rpm, no tilt, elevons at 0)
 function C.initAct(rpm1, rpm2)
@@ -285,7 +288,20 @@ function C.update(s, ref, dt)
     -- vertical first: never trade away the climb/sink correction for sideways acceleration
     local ah = V.clampLen({a[1], 0, a[3]}, amax)
     a = {ah[1], V.clamp(a[2], -P.adown_max, P.aup_max), ah[3]}
-    local Freq = {m * a[1], m * (a[2] + g), m * a[3]}
+    -- model-error compensation: what the last command actually achieved vs what it asked for,
+    -- low-passed (P.dTau s), only while wing-borne and the attitude follows (else the miss is
+    -- the attitude, not the model). The flight that stalled at 8-11 b/s with the props at 130
+    -- rpm: the model's sails pushed back far less than the real ones, so it never asked for more.
+    if aPrev and s.aRaw and dt and dt > 0 and wc > 0.3 and (C.dbg.attErr or 0) < P.Iatt then
+        local f = math.min(1, dt / P.dTau)
+        for k = 1, 3 do dist[k] = dist[k] + ((s.aRaw[k] - aPrev[k]) - dist[k]) * f end
+        dist = V.clampLen(dist, P.dMax)
+    else
+        dist = V.scale(dist, 0.97)
+    end
+    local ac = {a[1] - dist[1] * wc, a[2] - dist[2] * wc, a[3] - dist[3] * wc}
+    aPrev = ac
+    local Freq = {m * ac[1], m * (ac[2] + g), m * ac[3]}
 
     local elTrim = {uPrev[7], uPrev[8]}
     local x, y, Treq = C.solveAttitude(s, ref, Freq, wc, elTrim)

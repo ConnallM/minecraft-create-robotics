@@ -40,7 +40,7 @@ local function thrustSign(i) return V.sign(hwst.rsc[i]) * hwst.hand[i] end
 local sim
 sim = FS.new{srcdir = SRCDIR, model = model, elZero = {0, 0}, pos = HOME, q = NOSE_UP,
              capacity = (tonumber(model.engines) or 7) * ENGINE_SU, ground = 40,
-             truthParams = FLAG.KA and {kA = FLAG.KA} or FLAG.kA25 and {kA = 0.25} or FLAG.weaksails and {kA = 0.6} or nil,    -- in game the sails gave ~0.64x the mod's numbers
+             truthParams = (FLAG.KA or FLAG.KT or FLAG.TKA or FLAG.TKT or FLAG.TKL) and {kA = FLAG.TKA or FLAG.KA, kT = FLAG.TKT or FLAG.KT, kL = FLAG.TKL or FLAG.KL, kN = FLAG.TKN or FLAG.KN} or FLAG.kA25 and {kA = 0.25} or FLAG.weaksails and {kA = 0.6} or nil,    -- in game the sails gave ~0.64x the mod's numbers
              elevRpm = function(i, err) return sim.cmd.erpm and sim.cmd.erpm[i] or 0 end}   -- same tick as the props
 
 local function simCmd()
@@ -124,11 +124,12 @@ CC.files["drone.cfg"] = textutils.serialise({
     elevons = {{motor = "rsc_3", spring = "spring_1", bearing = "bearing_1", relay = "relay_3", sign = 1},
                {motor = "rsc_4", spring = "spring_2", bearing = "bearing_2", relay = "relay_4", sign = 1}},
     connector = "connector_0", connRelay = "relay_c", sensors = {}, gyroTilt = FLAG.cfgtilt and -1 or nil,
-    wingFlight = FLAG.wing or nil, params = FLAG.KA and {kA = FLAG.KA} or FLAG.kA25 and {kA = 0.25} or nil,
+    wingFlight = FLAG.wing or nil, params = (FLAG.KA or FLAG.KT or FLAG.KL) and {kA = FLAG.KA, kT = FLAG.KT, kL = FLAG.KL, kN = FLAG.KN} or FLAG.kA25 and {kA = 0.25} or nil,
     nav = FLAG.VC and {vCruise = FLAG.VC} or FLAG.v25 and {vCruise = 25} or FLAG.v22 and {vCruise = 22} or FLAG.vmax and {vCruise = 60} or FLAG.fast and {vCruise = 30} or FLAG.mid and {vCruise = 20} or nil,
     ctl = (function()
         local c = {}
         if FLAG.twist then c.hoverTwist = {use = 0.6, wmax = 0.6} end
+        if FLAG.nodob then c.dMax = 0 end
         if FLAG.yawA then c.Kq = {1.5, 1.5, 2.5} c.Kw = {3, 6, 4} end
         if FLAG.yawB then c.Kq = {1.5, 2.5, 2.5} c.Kw = {3, 8, 4} end
         if FLAG.yawC then c.Kq = {1.5, 1.0, 2.5} c.Kw = {3, 4, 4} end

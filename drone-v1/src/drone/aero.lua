@@ -19,7 +19,9 @@ A.COEF = {wind = {cn = 0.75, cl = 0.475, ci = 0.069}, sym = {cn = 1.75, cl = 0, 
 --   kA  sail force scale            kT  thrust per (rpm * pressure)
 --   kv  airspeed (b/s) per rpm at which thrust is gone (the prop's airflow)
 --   kD  extra linear drag per unit mass (Sable's universal drag)
-A.params = {kA = 1.0, kT = 4.5, kv = 0.141, kD = 0.0}
+--   kL, kN  lift / face-drag (normal) scales on top of kA. Flight fits (v16, 2026-12-14): the
+--       sails lift ~0.48x the mod formula but push back flat ~1.5x - one kA can't hold both
+A.params = {kA = 1.0, kT = 4.5, kv = 0.141, kD = 0.0, kL = 1.0, kN = 1.0}
 A.CFG_THRUST, A.CFG_AIRFLOW = 0.2, 0.05
 
 local sails, props, surfaces = {}, {}, {}
@@ -67,15 +69,16 @@ function A.build(model, com, mass, inertia, elevCfg)
 end
 
 -- one sail's force + torque, added into F, Tq
-local function sailForce(e, r, n, v, w, k, F, Tq)
+local function sailForce(e, r, n, v, w, k, F, Tq, kl, kn)
     local vb = V.add(v, V.cross(w, r))
     local vn = V.dot(vb, n)
-    local fx = -e.cn * vn * n[1] - e.ci * vb[1]
-    local fy = -e.cn * vn * n[2] - e.ci * vb[2]
-    local fz = -e.cn * vn * n[3] - e.ci * vb[3]
-    if e.cl > 0 then
+    local cn, cl = e.cn * (kn or 1), e.cl * (kl or 1)
+    local fx = -cn * vn * n[1] - e.ci * vb[1]
+    local fy = -cn * vn * n[2] - e.ci * vb[2]
+    local fz = -cn * vn * n[3] - e.ci * vb[3]
+    if cl > 0 then
         local sp = V.len(vb)
-        fx, fy, fz = fx + e.cl * sp * n[1], fy + e.cl * sp * n[2], fz + e.cl * sp * n[3]
+        fx, fy, fz = fx + cl * sp * n[1], fy + cl * sp * n[2], fz + cl * sp * n[3]
     end
     fx, fy, fz = fx * k, fy * k, fz * k
     F[1], F[2], F[3] = F[1] + fx, F[2] + fy, F[3] + fz
@@ -94,15 +97,15 @@ end
 -- elZero[i] = the elevon's zero angle (bearing degrees where it lies in its trim position)
 function A.aeroWrench(v, w, p, el, elZero)
     local F, Tq = {0, 0, 0}, {0, 0, 0}
-    local k = A.params.kA * p
-    for i = 1, #sails do local e = sails[i] sailForce(e, e.r, e.n, v, w, k, F, Tq) end
+    local k, kl, kn = A.params.kA * p, A.params.kL or 1, A.params.kN or 1
+    for i = 1, #sails do local e = sails[i] sailForce(e, e.r, e.n, v, w, k, F, Tq, kl, kn) end
     for side = 1, 2 do
         local s = surfaces[side]
         if s then
             local q = surfPose(s, el and el[side] or 0, elZero and elZero[side] or 0)
             for _, e in ipairs(s.sails) do
                 local r = V.add(s.hinge, V.qrot(q, e.rel))
-                sailForce(e, r, V.qrot(q, e.n), v, w, k, F, Tq)
+                sailForce(e, r, V.qrot(q, e.n), v, w, k, F, Tq, kl, kn)
             end
         end
     end
